@@ -7,7 +7,9 @@
   ],
   "timezone": "Europe/Berlin",
   "schedule": ["before 6am on monday"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "prHourlyLimit": 0,
