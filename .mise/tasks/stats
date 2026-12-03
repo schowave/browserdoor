@@ -8,6 +8,8 @@
 #   active Homebrew installs. macOS 14 builds from source and isn't counted.
 # - dmg: downloads of Browserdoor.dmg (homepage, README) plus Browserdoor-<v>.dmg (Sparkle's
 #   updates). check-release downloads both, so each of its runs adds to them.
+# - zip: downloads of the Windows zips (x64 and arm64) of the windows-v* releases. The .sha256
+#   files next to them aren't counted.
 # GitHub updates the counts with some delay, and the traffic numbers about once a day. Traffic
 # needs push access to the repository (gh's login).
 # shellcheck source=_lib.sh
@@ -15,14 +17,15 @@
 repo="${REPO_URL#https://github.com/}"
 count="${1:-8}"
 
-printf '%-9s %-11s %5s %5s\n' release published brew dmg
+printf '%-14s %-11s %5s %5s %5s\n' release published brew dmg zip
 gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft | not) | [
     .tag_name,
     (.published_at // "" | .[0:10]),
     ([.assets[] | select(.name | endswith(".bottle.tar.gz")) | .download_count] | add // 0),
-    ([.assets[] | select(.name | endswith(".dmg")) | .download_count] | add // 0)
-  ] | @tsv' | head -n "$count" | while IFS="$(printf '\t')" read -r tag date brew dmg; do
-  printf '%-9s %-11s %5s %5s\n' "$tag" "$date" "$brew" "$dmg"
+    ([.assets[] | select(.name | endswith(".dmg")) | .download_count] | add // 0),
+    ([.assets[] | select(.name | endswith(".zip")) | .download_count] | add // 0)
+  ] | @tsv' | head -n "$count" | while IFS="$(printf '\t')" read -r tag date brew dmg zip; do
+  printf '%-14s %-11s %5s %5s %5s\n' "$tag" "$date" "$brew" "$dmg" "$zip"
 done
 
 echo
