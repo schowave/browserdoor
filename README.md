@@ -94,7 +94,7 @@ The menu bar icon has **Settings…** (⌘,) and **Check for Updates…**. If Br
 
 ## Configuration
 
-Open **Settings…** from the menu bar, or run `browserdoor` while it's already running. Under *Targets* you can drag entries into a different order, hide them, rename them, give them a key and star the one `Enter` should open. **+** adds any app, **−** removes it again. *General* has the default browser, login item and update check, *Advanced* the Zen profile and the config file.
+Open **Settings…** from the menu bar, or run `browserdoor` while it's already running. Under *Targets* you can drag entries into a different order, hide them, rename them, give them a key and star the one `Enter` should open. **+** adds any app, **−** removes it again. *Domains* lists the hosts whose links skip the picker and the target each one opens in; type a host (or paste a link), pick the target and click **Add**. *General* has the default browser, login item and update check, *Advanced* the Zen profile and the config file.
 
 Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit that by hand or keep it in your dotfiles:
 

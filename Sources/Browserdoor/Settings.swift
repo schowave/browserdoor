@@ -18,6 +18,8 @@ final class SettingsModel {
     var selection: String?
     /// The row whose name field should take the focus ("Rename" in the context menu).
     var renaming: String?
+    /// The selected domain rule (its host) in the Domains pane.
+    var domainSelection: String?
 
     private let environment = SystemEnvironment()
     private var catalog: TargetCatalog {
@@ -147,6 +149,28 @@ final class SettingsModel {
         edit { $0.removeExtraApp(id) }
     }
 
+    /// Sends links to the host `input` names to a target, in place of any rule for that host.
+    /// - Returns: the host, or nil if `input` names none; then nothing changes or is saved.
+    func setDomainRule(_ input: String, target id: String) -> String? {
+        var edited = state
+        guard let host = edited.setDomainRule(input, target: id) else { return nil }
+        edit { $0 = edited }
+        return host
+    }
+
+    func removeDomainRule(_ host: String) {
+        edit { $0.removeDomainRule(host) }
+        if domainSelection == host {
+            domainSelection = nil
+        }
+    }
+
+    func removeSelectedDomainRule() {
+        if let host = domainSelection {
+            removeDomainRule(host)
+        }
+    }
+
     func chooseZenProfile() {
         let panel = NSOpenPanel()
         panel.title = L("Choose a Zen Profile Folder")
@@ -188,12 +212,13 @@ final class SettingsModel {
 
 // MARK: - Window
 
-/// The settings window: one pane per toolbar tab, as in most Mac apps. The window takes each
-/// pane's size and title; only Targets can be resized, and it keeps the size it was left at.
+/// The settings window: one pane per toolbar tab (General, Targets, Domains, Advanced), as in
+/// most Mac apps. The window takes each pane's size and title; only Targets can be resized, and
+/// it keeps the size it was left at.
 @MainActor
 final class SettingsWindowController: NSObject, NSToolbarDelegate {
     enum Tab: String, CaseIterable {
-        case general, targets, advanced
+        case general, targets, domains, advanced
     }
 
     private struct Pane {
@@ -239,6 +264,8 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
                            view: Self.host(GeneralTab(model: model, updates: UpdateChecker.shared)),
                            size: NSSize(width: 560, height: 300)),
             .targets: Pane(label: L("Targets"), symbol: "list.bullet", view: Self.host(TargetsTab(model: model)), size: nil),
+            .domains: Pane(label: L("Domains"), symbol: "globe", view: Self.host(DomainsTab(model: model)),
+                           size: NSSize(width: 560, height: 420)),
             .advanced: Pane(label: L("Advanced"), symbol: "slider.horizontal.3",
                             view: Self.host(AdvancedTab(model: model)), size: NSSize(width: 560, height: 260)),
         ]
@@ -616,6 +643,132 @@ private struct HotkeyRecorder: View {
         recording = false
         focused = false
         return .handled
+    }
+}
+
+/// Domain rules (SPEC 4.1): hosts whose links open in their target without the picker.
+private struct DomainsTab: View {
+    @Bindable var model: SettingsModel
+    /// The host being typed; it becomes a rule only on Add or Return.
+    @State private var draftHost = ""
+    @State private var draftTarget: String?
+    /// What was typed when Add refused it.
+    @State private var refused: String?
+
+    /// The target a new rule gets: the one chosen, else the first.
+    private var newTarget: String? {
+        draftTarget.flatMap { id in model.state.rows.contains { $0.id == id } ? id : nil } ?? model.state.rows.first?.id
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual."))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                List(selection: $model.domainSelection) {
+                    ForEach(model.state.domainRuleRows) { rule in
+                        DomainRuleView(rule: rule, model: model)
+                            .tag(rule.host as String?)
+                    }
+                }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
+                .onDeleteCommand { model.removeSelectedDomainRule() }
+                .overlay {
+                    if model.state.domainRuleRows.isEmpty {
+                        Text(L("No domain rules")).foregroundStyle(.secondary)
+                    }
+                }
+                Divider()
+                HStack(spacing: 0) {
+                    Button { model.removeSelectedDomainRule() } label: {
+                        Image(systemName: "minus").frame(width: 24, height: 20)
+                    }
+                    .disabled(model.domainSelection == nil)
+                    .help(L("Remove the selected rule"))
+                    .accessibilityLabel(L("Remove"))
+                    Spacer()
+                }
+                .buttonStyle(.borderless)
+                .padding(4)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+            HStack {
+                TextField(L("Host, e.g. vpn.example.com"), text: $draftHost)
+                    .onSubmit(add)
+                    .accessibilityLabel(L("Host"))
+                Picker(L("Target"), selection: Binding(get: { newTarget }, set: { draftTarget = $0 })) {
+                    ForEach(model.state.rows) { row in
+                        Text(row.displayName).tag(row.id as String?)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 200)
+                .accessibilityLabel(L("Target"))
+                Button(L("Add"), action: add)
+                    .disabled(draftHost.trimmingCharacters(in: .whitespaces).isEmpty || newTarget == nil)
+            }
+            .onChange(of: draftHost) { refused = nil }
+            if let refused {
+                Text(L("“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", refused))
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            } else if let error = model.configError {
+                Text(error).font(.callout).foregroundStyle(.red)
+            }
+        }
+        .padding(20)
+    }
+
+    private func add() {
+        let input = draftHost.trimmingCharacters(in: .whitespaces)
+        guard !input.isEmpty, let target = newTarget else { return }
+        if let host = model.setDomainRule(input, target: target) {
+            draftHost = ""
+            model.domainSelection = host
+        } else {
+            refused = input
+        }
+    }
+}
+
+/// One rule: its host as the config has it, and the target its links open in.
+private struct DomainRuleView: View {
+    let rule: DomainRuleRow
+    let model: SettingsModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(rule.host)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(rule.host)
+            Spacer(minLength: 8)
+            Picker(L("Target for %@", rule.host), selection: Binding(
+                get: { rule.targetID },
+                set: { id in
+                    // A key written by hand is saved normalized now; the selection follows it.
+                    let host = model.setDomainRule(rule.host, target: id)
+                    if let host, model.domainSelection == rule.host {
+                        model.domainSelection = host
+                    }
+                }
+            )) {
+                if rule.targetName == nil {
+                    Text(L("Not found")).tag(rule.targetID)
+                }
+                ForEach(model.state.rows) { row in
+                    Text(row.displayName).tag(row.id)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 200)
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button(L("Remove")) { model.removeDomainRule(rule.host) }
+        }
     }
 }
 

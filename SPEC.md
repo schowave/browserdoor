@@ -145,7 +145,7 @@ A **domain rule** sends the links to one host to one target, without the picker 
 - **Skipping the picker**: links arrive, no picker is open, and the rules send every one of them to the same target, which is discovered (hidden targets count). Then they all open in it with one `LinkOpener.open`, as a choice in the picker would open them, and Browserdoor doesn't stay in front.
 - **Otherwise the picker shows, as without rules**: a batch with a link no rule covers, or with rules to different targets, shows the picker with all of its links; links that arrive while a picker is open join it. Opening a browser takes the focus, and a picker that loses the focus closes, which would drop the other links; two targets right after each other could also catch Zen while it starts.
 - **Fallback**: a rule whose target isn't discovered (space deleted, browser uninstalled, Zen's session file unreadable) shows the picker and stays in the file. An unreadable configuration has no rules (the picker shows with its warning).
-- **Hosts**, as typed for a rule and as keys in the file: trimmed; with `://` read as a URL, which must be `http` or `https`, otherwise as `https://<input>`, so `host:port/path` or a pasted link gives the host. Then it is checked like a link's host; anything else is refused. A normalized host normalizes to itself. Setting a rule replaces any rule for the same host.
+- **Hosts**, as typed for a rule (the Domains pane, see 6.3) and as keys in the file: trimmed; with `://` read as a URL, which must be `http` or `https`, otherwise as `https://<input>`, so `host:port/path` or a pasted link gives the host. Then it is checked like a link's host; anything else is refused. A normalized host normalizes to itself. Setting a rule replaces any rule for the same host.
 - **Keys** stay as written in the file and are normalized only for matching. If two keys stand for the same host, the first in sorted order (by UTF-8 bytes) wins.
 
 ### 4.2 Windows
@@ -204,7 +204,7 @@ Rebuilt every time it opens, from cheap queries only, so the status lines are cu
 
 ### 6.3 Settings window
 
-An `NSWindow` with a toolbar tab per pane, SwiftUI inside. It also opens when Browserdoor is started while it is running (e.g. via `browserdoor`). The window takes the selected pane's title and size and remembers its position; General and Advanced have a fixed size, Targets can be resized and keeps its size.
+An `NSWindow` with a toolbar tab per pane, SwiftUI inside. It also opens when Browserdoor is started while it is running (e.g. via `browserdoor`). The window takes the selected pane's title and size and remembers its position; General, Domains and Advanced have a fixed size, Targets can be resized and keeps its size.
 - *General:* default browser status and button; "Start at login" (the LaunchAgent; the checkmark shows only whether it exists, not whether it is blocked in System Settings; an error shows below the switch); "Show in menu bar"; updates.
 - *Targets:* every discovered target with icon and profile badge, sorted by dragging, shown or hidden, renamed, a star for the default target.
   - If Zen opens links in Little Zen (see 3.1), a warning above the list with **Turn Off Little Zen…**.
@@ -212,6 +212,9 @@ An `NSWindow` with a toolbar tab per pane, SwiftUI inside. It also opens when Br
   - **+** adds apps through a selection dialog (`extraApps`; they appear even without an https registration), **−** removes such an app. Added apps no target stands for (uninstalled, or a browser listed by its profiles) appear below the list with a Remove button.
   - A right-click on a target offers Rename (focuses its name), Make Default Target / Remove as Default Target, Hide in Picker / Show in Picker and, for added apps, Remove App.
   - For VoiceOver the checkbox, name, key and star carry labels; the drag handle and icon are hidden.
+- *Domains:* the domain rules (see 4.1), by host as the file has it, each with a menu of every target (hidden ones included; "Not found" for a target that isn't discovered, which keeps the rule).
+  - Below the list, a host field, a target menu and Add. The field takes a host or a pasted link; it becomes a rule only on Add or Return. A host that is refused leaves the rules unchanged and shows a note.
+  - **−**, the Delete key or Remove in a rule's context menu removes it. A new rule, or a new target for one, writes the host normalized, in place of any rule for the same host.
 - *Advanced:* Zen profile; show the configuration file in Finder.
 - The picker's ⌘, and its empty-state button open the Targets pane.
 - An invisible main menu provides About, ⌘C/⌘V/⌘A, ⌘W, ⌘M, ⌘H and ⌘, for the window.
@@ -223,6 +226,7 @@ An `NSWindow` with a toolbar tab per pane, SwiftUI inside. It also opens when Br
 - **Settings window**: Mica background, the panes as tabs.
   - *General*: the default browser button opens the Windows settings for Browserdoor (`ms-settings:defaultapps?registeredAppUser=Browserdoor`); Windows lets only the user choose. "Start at login" (the `Run` value), "Show in notification area" (without the icon, starting Browserdoor again opens the settings), updates.
   - *Targets*: as in 6.3. **+** picks an `.exe`. The key recorder removes a key with Delete or Backspace. Alt+↑/↓ moves a row, F2 or a double-click renames.
+  - *Domains*: as in 6.3, but each rule has its own remove button instead of **−** and a context menu; Enter in the host field adds.
   - *Advanced*: Zen profile (a folder picker), "Show in Explorer" for the configuration file.
   - The window reloads its state whenever it comes to the front.
 

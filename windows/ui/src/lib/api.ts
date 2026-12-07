@@ -63,6 +63,15 @@ export type UpdateStatus =
   | { kind: "available"; version: string; url: string }
   | { kind: "failed"; message: string };
 
+/** A domain rule (SPEC 4.1): links to `domain` open in `target` without the picker. */
+export interface DomainRuleView {
+  /** The host as the config has it. */
+  domain: string;
+  target: string;
+  /** Null if the target isn't discovered right now. */
+  targetName: string | null;
+}
+
 export interface SettingsView {
   version: string;
   isDefaultBrowser: boolean;
@@ -73,6 +82,7 @@ export interface SettingsView {
   update: UpdateStatus;
   rows: TargetRowView[];
   unlistedExtraApps: { exe: string; name: string }[];
+  domainRules: DomainRuleView[];
   zenProfilePath: string | null;
   configPath: string;
   configUnreadable: boolean;
@@ -100,6 +110,12 @@ export interface HotkeyResult {
   previous: string | null;
 }
 
+export interface DomainRuleResult {
+  view: SettingsView;
+  /** The host the rule is for; null if the input names no host (nothing changed). */
+  domain: string | null;
+}
+
 export const settings = {
   state: () => invoke<SettingsView>("settings_state"),
   rename: (id: string, name: string) => invoke<SettingsView>("settings_rename", { id, name }),
@@ -109,6 +125,9 @@ export const settings = {
   moveRow: (from: number, to: number) => invoke<SettingsView>("settings_move_row", { from, to }),
   addExtraApp: () => invoke<SettingsView>("settings_add_extra_app"),
   removeExtraApp: (exe: string) => invoke<SettingsView>("settings_remove_extra_app", { exe }),
+  setDomainRule: (domain: string, target: string) =>
+    invoke<DomainRuleResult>("settings_set_domain_rule", { domain, target }),
+  removeDomainRule: (domain: string) => invoke<SettingsView>("settings_remove_domain_rule", { domain }),
   setZenProfile: (path: string | null) => invoke<SettingsView>("settings_set_zen_profile", { path }),
   /** Asks, then sets Zen's default route for external links to the most recent space (SPEC 3.1). */
   turnOffLittleZen: () => invoke<SettingsView>("settings_turn_off_little_zen"),

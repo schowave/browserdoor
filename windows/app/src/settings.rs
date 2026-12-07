@@ -1,7 +1,7 @@
-//! The settings window (SPEC 6.3, Windows): General, Targets, Advanced. Every edit goes through
-//! the target catalog and is saved at once.
+//! The settings window (SPEC 6.3, Windows): General, Targets, Domains, Advanced. Every edit goes
+//! through the target catalog and is saved at once.
 
-use browserdoor_core::{CatalogState, TargetCatalog};
+use browserdoor_core::{CatalogState, TargetCatalog, domain_rules};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -152,6 +152,30 @@ pub async fn settings_add_extra_app(app: AppHandle) -> SettingsView {
 #[tauri::command]
 pub fn settings_remove_extra_app(app: AppHandle, exe: String) -> SettingsView {
     edit(&app, |c| c.remove_extra_app(&exe))
+}
+
+#[derive(Serialize)]
+pub struct DomainRuleResult {
+    view: SettingsView,
+    /// The host the rule is for; None if the input names no host (then nothing changed).
+    domain: Option<String>,
+}
+
+/// Sends links to the host `domain` names (a host, or a pasted link) to `target`, in place of any
+/// rule for that host (SPEC 4.1). Input that names no host changes and saves nothing.
+#[tauri::command]
+pub fn settings_set_domain_rule(app: AppHandle, domain: String, target: String) -> DomainRuleResult {
+    if domain_rules::normalize(&domain).is_none() {
+        return DomainRuleResult { view: view(&app, None), domain: None };
+    }
+    let mut host = None;
+    let view = edit(&app, |c| host = c.set_domain_rule(&domain, &target));
+    DomainRuleResult { view, domain: host }
+}
+
+#[tauri::command]
+pub fn settings_remove_domain_rule(app: AppHandle, domain: String) -> SettingsView {
+    edit(&app, |c| c.remove_domain_rule(&domain))
 }
 
 #[tauri::command]
