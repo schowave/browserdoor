@@ -9,4 +9,5 @@ Package.resolved
 windows/target/
 windows/ui/node_modules/
 windows/ui/dist/
+windows/ui/.svelte-check/
 windows/app/gen/
