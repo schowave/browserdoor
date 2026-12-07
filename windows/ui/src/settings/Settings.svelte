@@ -4,10 +4,10 @@
   import { t } from "../lib/i18n";
   import TargetIcon from "../lib/TargetIcon.svelte";
 
-  type Tab = "general" | "targets" | "advanced";
+  type Tab = "general" | "targets" | "domains" | "advanced";
 
   let view = $state<SettingsView | null>(null);
-  const tabs: Tab[] = ["general", "targets", "advanced"];
+  const tabs: Tab[] = ["general", "targets", "domains", "advanced"];
   const fromHash = location.hash.slice(1) as Tab;
   let tab = $state<Tab>(tabs.includes(fromHash) ? fromHash : "general");
   let recording = $state<string | null>(null);
@@ -18,6 +18,13 @@
   let menu = $state<{ row: TargetRowView; x: number; y: number } | null>(null);
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
+  // The Domains pane's new rule: the host being typed becomes a rule only on Add or Enter.
+  let draftDomain = $state("");
+  let draftTarget = $state<string | null>(null);
+  let refused = $state<string | null>(null);
+  const newTarget = $derived(
+    draftTarget !== null && view?.rows.some((r) => r.id === draftTarget) ? draftTarget : (view?.rows[0]?.id ?? null),
+  );
 
   async function run(p: Promise<SettingsView>) {
     try {
@@ -86,6 +93,29 @@
     }
   }
 
+  // Domain rules (SPEC 4.1): a host that names none is refused with a note, and nothing changes.
+  async function setDomainRule(domain: string, target: string): Promise<string | null> {
+    try {
+      const r = await settings.setDomainRule(domain, target);
+      view = r.view;
+      return r.domain;
+    } catch (e) {
+      console.error(e);
+      return null;
+    }
+  }
+
+  async function addDomainRule() {
+    const input = draftDomain.trim();
+    if (!input || newTarget === null) return;
+    if (await setDomainRule(input, newTarget)) {
+      draftDomain = "";
+      refused = null;
+    } else {
+      refused = input;
+    }
+  }
+
   function updateLine(v: SettingsView): string {
     switch (v.update.kind) {
       case "checking":
@@ -124,7 +154,7 @@
 {#if view}
   <div class="window" style:--accent={view.accent}>
     <div class="tabs" role="tablist" aria-label="Browserdoor">
-      {#each [["general", t("General")], ["targets", t("Targets")], ["advanced", t("Advanced")]] as [id, label] (id)}
+      {#each [["general", t("General")], ["targets", t("Targets")], ["domains", t("Domains")], ["advanced", t("Advanced")]] as [id, label] (id)}
         <button
           role="tab"
           class="subtle tab"
@@ -329,7 +359,74 @@
           <span class="secondary">{t("Drag to sort. Esc cancels a key, Delete removes it.")}</span>
         </div>
       </section>
-    {:else}
+    {:else if tab === "domains"}
+      <section class="pane domains">
+        <p class="secondary">
+          {t(
+            "Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual.",
+          )}
+        </p>
+        <div class="list" role="list" aria-label={t("Domains")}>
+          {#each view.domainRules as rule (rule.domain)}
+            <div role="listitem" class="rule">
+              <span class="name" title={rule.domain}>{rule.domain}</span>
+              <select
+                aria-label={t("Target for {domain}", { domain: rule.domain })}
+                value={rule.target}
+                onchange={(e) => setDomainRule(rule.domain, e.currentTarget.value)}
+              >
+                {#if rule.targetName === null}
+                  <option value={rule.target}>{t("Not found")}</option>
+                {/if}
+                {#each view.rows as row (row.id)}
+                  <option value={row.id}>{row.displayName}</option>
+                {/each}
+              </select>
+              <button
+                class="subtle remove"
+                title={t("Remove")}
+                aria-label={t("Remove {domain}", { domain: rule.domain })}
+                onclick={() => run(settings.removeDomainRule(rule.domain))}>✕</button
+              >
+            </div>
+          {:else}
+            <p class="empty">{t("No domain rules")}</p>
+          {/each}
+        </div>
+        <form
+          class="bar"
+          onsubmit={(e) => {
+            e.preventDefault();
+            addDomainRule();
+          }}
+        >
+          <input
+            type="text"
+            class="domain"
+            aria-label={t("Host")}
+            placeholder={t("Host, e.g. vpn.example.com")}
+            bind:value={draftDomain}
+            oninput={() => (refused = null)}
+          />
+          <select aria-label={t("Target")} value={newTarget} onchange={(e) => (draftTarget = e.currentTarget.value)}>
+            {#each view.rows as row (row.id)}
+              <option value={row.id}>{row.displayName}</option>
+            {/each}
+          </select>
+          <button type="submit" class="accent" disabled={!draftDomain.trim() || newTarget === null}>{t("Add")}</button>
+        </form>
+        {#if refused}
+          <p class="error" role="alert">
+            {t("“{input}” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", {
+              input: refused,
+            })}
+          </p>
+        {/if}
+        {#if view.configUnreadable}
+          <p class="error">{t("The configuration file can't be read; defaults are in use.")}</p>
+        {/if}
+      </section>
+    {:else if tab === "advanced"}
       <section class="pane">
         <div class="card column">
           <h2>{t("Zen profile")}</h2>
@@ -624,6 +721,52 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  .domains {
+    gap: 8px;
+  }
+
+  .rule {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 6px;
+    border-radius: 4px;
+  }
+
+  .rule:hover {
+    background: var(--subtle-hover);
+  }
+
+  .empty {
+    padding: 10px 6px;
+  }
+
+  select {
+    font: inherit;
+    color: var(--text);
+    background: var(--control);
+    border: 1px solid var(--control-border);
+    border-bottom-color: var(--control-border-bottom);
+    border-radius: 4px;
+    padding: 4px 8px;
+    min-height: 32px;
+    width: 200px;
+    flex: none;
+  }
+
+  .domain {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .remove {
+    min-height: 28px;
+    width: 32px;
+    padding: 0;
+    color: var(--text-3);
   }
 
   .menu {

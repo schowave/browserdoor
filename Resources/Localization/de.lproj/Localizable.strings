@@ -91,6 +91,17 @@
 "The settings live in this file, so you can keep it in your dotfiles." = "Die Einstellungen stehen in dieser Datei. So kannst du sie in deinen Dotfiles versionieren.";
 "config.json can't be read; saving here will replace it." = "config.json ist nicht lesbar; Änderungen hier ersetzen die Datei.";
 "Couldn't save settings: %@" = "Einstellungen konnten nicht gespeichert werden: %@";
+"Domains" = "Domains";
+"Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual." = "Links zu diesen Hosts öffnen ohne Auswahl direkt in ihrem Ziel. Eine Regel gilt für genau einen Host, www.example.com braucht also eine eigene. Kommt ein Link zusammen mit anderen, die woandershin gehen, oder fehlt das Ziel, erscheint wie gewohnt die Auswahl.";
+"No domain rules" = "Keine Domain-Regeln";
+"Remove the selected rule" = "Ausgewählte Regel entfernen";
+"Host, e.g. vpn.example.com" = "Host, z. B. vpn.example.com";
+"Host" = "Host";
+"Target" = "Ziel";
+"Add" = "Hinzufügen";
+"“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address." = "„%@“ ist kein Hostname. Gib einen wie vpn.example.com ein, ohne * und ohne IP-Adresse.";
+"Target for %@" = "Ziel für %@";
+"Not found" = "Nicht gefunden";
 
 /* Updates */
 "Browserdoor is up to date" = "Browserdoor ist aktuell";

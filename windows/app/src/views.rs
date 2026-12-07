@@ -126,6 +126,16 @@ pub struct ExtraAppView {
     name: String,
 }
 
+/// One domain rule (SPEC 4.1): its host as the config has it, and its target.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DomainRuleView {
+    domain: String,
+    target: String,
+    /// The target's name; None if it isn't discovered right now.
+    target_name: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
@@ -138,6 +148,7 @@ pub struct SettingsView {
     update: updates::Status,
     rows: Vec<TargetRowView>,
     unlisted_extra_apps: Vec<ExtraAppView>,
+    domain_rules: Vec<DomainRuleView>,
     zen_profile_path: Option<String>,
     config_path: String,
     config_unreadable: bool,
@@ -179,6 +190,11 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
             .unlisted_extra_apps()
             .into_iter()
             .map(|exe| ExtraAppView { name: paths::file_name(&exe).to_string(), exe })
+            .collect(),
+        domain_rules: catalog
+            .domain_rule_rows()
+            .into_iter()
+            .map(|r| DomainRuleView { domain: r.host, target: r.target_id, target_name: r.target_name })
             .collect(),
         zen_profile_path: catalog.zen_profile_path.clone(),
         config_path: prefs::config_path().display().to_string(),
