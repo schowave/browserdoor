@@ -17,7 +17,7 @@ serde_json.workspace = true
 tauri = { version = "2.12.7", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-clipboard-manager = "2.5.0"
-base64 = "0.22.1"
+base64 = "0.23.0"
 png = "0.18.1"
 # Windows' own TLS (Schannel) and root store: no C to compile, smaller binary.
 ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"] }
