@@ -37,6 +37,9 @@ final class SettingsModel {
 
     func reload() {
         state = catalog.load()
+        if let selected = domainSelection, state.domainRules[selected] == nil {
+            domainSelection = nil
+        }
         configError = state.configIsUnreadable ? L("config.json can't be read; saving here will replace it.") : nil
         isDefaultBrowser = DefaultBrowser.isBrowserdoor
         launchesAtLogin = CurrentInstallation.shared.launchesAtLogin
@@ -151,10 +154,15 @@ final class SettingsModel {
 
     /// Sends links to the host `input` names to a target, in place of any rule for that host.
     /// - Returns: the host, or nil if `input` names none; then nothing changes or is saved.
+    @discardableResult
     func setDomainRule(_ input: String, target id: String) -> String? {
         var edited = state
         guard let host = edited.setDomainRule(input, target: id) else { return nil }
         edit { $0 = edited }
+        // The selected rule was one this replaced (the same host, written differently): select the new one.
+        if let selected = domainSelection, state.domainRules[selected] == nil {
+            domainSelection = host
+        }
         return host
     }
 
@@ -746,13 +754,8 @@ private struct DomainRuleView: View {
             Spacer(minLength: 8)
             Picker(L("Target for %@", rule.host), selection: Binding(
                 get: { rule.targetID },
-                set: { id in
-                    // A key written by hand is saved normalized now; the selection follows it.
-                    let host = model.setDomainRule(rule.host, target: id)
-                    if let host, model.domainSelection == rule.host {
-                        model.domainSelection = host
-                    }
-                }
+                // A key written by hand is saved normalized now; the selection follows it.
+                set: { id in model.setDomainRule(rule.host, target: id) }
             )) {
                 if rule.targetName == nil {
                     Text(L("Not found")).tag(rule.targetID)

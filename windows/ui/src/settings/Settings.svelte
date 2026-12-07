@@ -93,27 +93,35 @@
     }
   }
 
-  // Domain rules (SPEC 4.1): a host that names none is refused with a note, and nothing changes.
-  async function setDomainRule(domain: string, target: string): Promise<string | null> {
+  // Domain rules (SPEC 4.1): the host the rule is for; null if the input names none (refused,
+  // nothing changes), undefined if the call failed.
+  async function setDomainRule(domain: string, target: string): Promise<string | null | undefined> {
     try {
       const r = await settings.setDomainRule(domain, target);
       view = r.view;
       return r.domain;
     } catch (e) {
       console.error(e);
-      return null;
+      return undefined;
     }
   }
 
   async function addDomainRule() {
     const input = draftDomain.trim();
     if (!input || newTarget === null) return;
-    if (await setDomainRule(input, newTarget)) {
+    const domain = await setDomainRule(input, newTarget);
+    if (domain) {
       draftDomain = "";
       refused = null;
-    } else {
+    } else if (domain === null) {
       refused = input;
     }
+  }
+
+  // A rule's menu goes back to its target if the rule didn't take the new one (a key written by
+  // hand that is no host name, or a failed call); the page keeps the value it last set otherwise.
+  async function setRuleTarget(select: HTMLSelectElement, domain: string, previous: string) {
+    if (!(await setDomainRule(domain, select.value))) select.value = previous;
   }
 
   function updateLine(v: SettingsView): string {
@@ -373,7 +381,7 @@
               <select
                 aria-label={t("Target for {domain}", { domain: rule.domain })}
                 value={rule.target}
-                onchange={(e) => setDomainRule(rule.domain, e.currentTarget.value)}
+                onchange={(e) => setRuleTarget(e.currentTarget, rule.domain, rule.target)}
               >
                 {#if rule.targetName === null}
                   <option value={rule.target}>{t("Not found")}</option>

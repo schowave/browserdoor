@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use browserdoor_core::picker::PickerInput;
-use browserdoor_core::{LinkOpener, PickerEffect, PickerSession, Target, TargetCatalog, placement};
+use browserdoor_core::{CatalogState, LinkOpener, PickerEffect, PickerSession, Target, TargetCatalog, placement};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
@@ -34,6 +34,8 @@ struct Held {
     number: u64,
     links: Vec<String>,
     target: Target,
+    /// The catalog the links were matched against, so links that follow don't discover again.
+    catalog: CatalogState,
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
@@ -88,20 +90,23 @@ pub fn present(app: &AppHandle, links: Vec<String>) {
             return;
         }
         // Links waiting to open directly join these, ahead of them: the rules decide for all.
-        let links = match picker.held.take() {
+        let (links, held_catalog) = match picker.held.take() {
             Some(mut held) => {
                 held.links.extend(links);
-                held.links
+                (held.links, Some(held.catalog))
             }
-            None => links,
+            None => (links, None),
         };
-        // Discovery runs every time the picker opens, so new Zen spaces and profiles show up.
-        let env = system::WinEnv::new();
-        let catalog = TargetCatalog { environment: &env, config_path: prefs::config_path() }.load();
+        // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
+        // that join held ones are matched against the catalog those were.
+        let catalog = held_catalog.unwrap_or_else(|| {
+            let env = system::WinEnv::new();
+            TargetCatalog { environment: &env, config_path: prefs::config_path() }.load()
+        });
         if let Some(target) = catalog.direct_target(&links).cloned() {
             picker.holds += 1;
             let number = picker.holds;
-            picker.held = Some(Held { number, links, target });
+            picker.held = Some(Held { number, links, target, catalog });
             drop(picker);
             hold(app.clone(), number);
             return;

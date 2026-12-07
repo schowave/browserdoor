@@ -28,8 +28,9 @@ final class PickerPanel: NSPanel {
 final class PickerController: NSObject, NSWindowDelegate {
     private let model = PickerModel()
     private var panel: PickerPanel?
-    /// Links that domain rules send to one target, waiting `batchWindow` for more (`hold`).
-    private var held: (links: [URL], opening: Task<Void, Never>)?
+    /// Links that domain rules send to one target, waiting `batchWindow` for more (`hold`), and
+    /// the catalog they were matched against, so links that follow don't discover again.
+    private var held: (links: [URL], catalog: CatalogState, opening: Task<Void, Never>)?
 
     /// How long a direct open waits for links that follow (SPEC 4.1).
     private static let batchWindow: Duration = .milliseconds(300)
@@ -63,14 +64,16 @@ final class PickerController: NSObject, NSWindowDelegate {
 
         // Links waiting to open directly join these, ahead of them: the rules decide for all.
         var links = urls
+        var heldCatalog: CatalogState?
         if let held {
             held.opening.cancel()
             self.held = nil
             links = held.links + urls
+            heldCatalog = held.catalog
         }
-        let catalog = TargetCatalog(environment: SystemEnvironment()).load()
+        let catalog = heldCatalog ?? TargetCatalog(environment: SystemEnvironment()).load()
         if let target = catalog.directTarget(for: links) {
-            hold(links, for: target)
+            hold(links, for: target, catalog: catalog)
             return
         }
 
@@ -86,7 +89,7 @@ final class PickerController: NSObject, NSWindowDelegate {
     /// Opens `links` in `target` once no more links have come for `batchWindow`. Links sent
     /// together arrive one at a time, and a picker shown for the next one would close as soon as
     /// the browser takes the focus, losing its links.
-    private func hold(_ links: [URL], for target: Target) {
+    private func hold(_ links: [URL], for target: Target, catalog: CatalogState) {
         let opening = Task { [weak self] in
             try? await Task.sleep(for: Self.batchWindow)
             guard !Task.isCancelled, let self else { return }
@@ -97,7 +100,7 @@ final class PickerController: NSObject, NSWindowDelegate {
             }
             Links.opener.open(links, in: target)
         }
-        held = (links, opening)
+        held = (links, catalog, opening)
     }
 
     /// Feeds input to the session and performs the resulting effects. False: not the picker's.

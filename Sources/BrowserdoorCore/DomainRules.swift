@@ -16,7 +16,8 @@ enum DomainRules {
     }
 
     /// The host a rule has to name for `link` to match it: an `http`/`https` link's host as
-    /// Foundation parsed it (Punycode for non-ASCII), lowercased, without one trailing dot.
+    /// Foundation parsed it (Punycode for non-ASCII; a host percent-encoded in the link stays
+    /// Unicode, so it matches no rule), lowercased, without one trailing dot.
     /// Nil for other links, IP addresses and anything else that is no host name.
     static func host(of link: URL) -> String? {
         guard let scheme = link.scheme?.lowercased(), scheme == "http" || scheme == "https",
