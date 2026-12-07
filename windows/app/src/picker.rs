@@ -58,7 +58,8 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Links arrived: a new picker at the mouse, or more links for the open one.
+/// Links arrived: a new picker at the mouse, or more links for the open one. Links that domain
+/// rules all send to one target open there instead, without the picker (SPEC 4.1).
 pub fn present(app: &AppHandle, links: Vec<String>) {
     let state = app.state::<AppState>();
     let Some(window) = app.get_webview_window(LABEL) else { return };
@@ -75,6 +76,12 @@ pub fn present(app: &AppHandle, links: Vec<String>) {
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up.
         let env = system::WinEnv::new();
         let catalog = TargetCatalog { environment: &env, config_path: prefs::config_path() }.load();
+        if let Some(target) = catalog.direct_target(&links).cloned() {
+            // As a choice in the picker would, with the window left alone; no lock while launching.
+            drop(picker);
+            LinkOpener { port: &system::WinLaunch }.open(&links, &target);
+            return;
+        }
         let session = PickerSession::from_catalog(links, &catalog);
         let view = views::picker(&state, &session);
         let anchor = system::mouse_and_work_area();

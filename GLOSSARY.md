@@ -17,6 +17,7 @@ Domain terms used in Browserdoor's code, docs and reviews. Module names in `code
 | **Target catalog** | `TargetCatalog`: config + discovery → the targets, their labels, hotkeys and order; saves edits. The single source for the picker and the settings window. |
 | **Default target** | The target `Enter` opens (star in the settings). |
 | **Little Zen** | Zen's little window for links from other apps (Zen 1.25 and later, its default). It ignores `--space`, so the space chosen in the picker is lost until Zen's default route for external links is "Most recent space" (`ZenRouting`, `CatalogState.littleZen`, `TargetCatalog.turnOffLittleZen`). |
+| **Domain rule** | A host and the target its links open in without the picker (`domainRules` in the config; `DomainRules`, `CatalogState.directTarget`). Exact host only; links skip the picker only when no picker is open and all of them go to the same discovered target. |
 | **Hotkey** | The key that picks a target in the picker: custom, or an automatic number key. |
 | **Picker** | The floating panel that appears for a link. |
 | **Profile badge** | `ProfileBadge`: the lettered circle on the icon of a target whose app appears more than once (Chromium/Firefox profiles). |

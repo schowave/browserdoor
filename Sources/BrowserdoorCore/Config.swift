@@ -25,6 +25,9 @@ public struct Config: Codable, Equatable, Sendable {
     public var extraApps: [String]?
     public var targets: [String: TargetOverride]?
     public var zen: Zen?
+    /// Domain rules: host → target ID. Links to these hosts open in their target without the
+    /// picker (SPEC 4.1). Keys stay as written; `DomainRules.normalize` reads them.
+    public var domainRules: [String: String]?
 
     public init(
         defaultTarget: String? = nil,
@@ -32,7 +35,8 @@ public struct Config: Codable, Equatable, Sendable {
         hidden: [String]? = nil,
         extraApps: [String]? = nil,
         targets: [String: TargetOverride]? = nil,
-        zen: Zen? = nil
+        zen: Zen? = nil,
+        domainRules: [String: String]? = nil
     ) {
         self.defaultTarget = defaultTarget
         self.order = order
@@ -40,6 +44,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.extraApps = extraApps
         self.targets = targets
         self.zen = zen
+        self.domainRules = domainRules
     }
 
     public static func fileURL(home: URL) -> URL {

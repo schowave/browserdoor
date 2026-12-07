@@ -41,7 +41,8 @@ final class PickerController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Shows the picker for `urls`, or adds them to the picker that is already open.
+    /// Shows the picker for `urls`, or adds them to the picker that is already open. Links that
+    /// domain rules all send to one target open there instead, without the picker (SPEC 4.1).
     func show(urls: [URL]) {
         guard !urls.isEmpty else { return }
         if let panel, panel.isVisible, model.session != nil {
@@ -50,8 +51,17 @@ final class PickerController: NSObject, NSWindowDelegate {
             return
         }
 
-        model.session = PickerSession(links: urls, catalog: TargetCatalog(environment: SystemEnvironment()).load(),
-                                      pointer: NSEvent.mouseLocation)
+        let catalog = TargetCatalog(environment: SystemEnvironment()).load()
+        if let target = catalog.directTarget(for: urls) {
+            // As after a choice in the picker (`close`): Browserdoor doesn't stay active without a window.
+            if NSApp.isActive {
+                NSApp.hide(nil)
+            }
+            Links.opener.open(urls, in: target)
+            return
+        }
+
+        model.session = PickerSession(links: urls, catalog: catalog, pointer: NSEvent.mouseLocation)
 
         let panel = panel ?? makePanel()
         self.panel = panel

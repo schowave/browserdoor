@@ -54,11 +54,15 @@ struct ConfigTests {
     }
 
     @Test func decodesIgnoringUnknownFields() throws {
-        let json = #"{"defaultTarget":"zen:{x}","future":true,"targets":{"zen:{x}":{"label":"X","hotkey":"x"}},"zen":{"profilePath":"/p"}}"#
+        let json = #"""
+        {"defaultTarget":"zen:{x}","future":true,"targets":{"zen:{x}":{"label":"X","hotkey":"x"}},"zen":{"profilePath":"/p"},
+         "domainRules":{"vpn.example.com":"zen:{x}"}}
+        """#
         let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
         #expect(config.defaultTarget == "zen:{x}")
         #expect(config.targets?["zen:{x}"]?.hotkey == "x")
         #expect(config.zen?.profilePath == "/p")
+        #expect(config.domainRules == ["vpn.example.com": "zen:{x}"])
     }
 
     @Test func missingFileIsEmptyConfig() throws {

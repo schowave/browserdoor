@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use browserdoor_core::{
-    BrowserEnvironment, CatalogState, Config, ExeInfo, LittleZen, PickerSession, RegisteredApp, TargetCatalog,
-    TargetKind, mozlz4, zen_routing,
+    BrowserEnvironment, CatalogState, Config, DomainRuleRow, ExeInfo, LittleZen, PickerSession, RegisteredApp,
+    TargetCatalog, TargetKind, mozlz4, zen_routing,
 };
 
 const LOCAL: &str = r"C:\Users\anna\AppData\Local";
@@ -282,4 +282,149 @@ fn turning_little_zen_off_creates_the_file_keeps_what_is_in_it_and_leaves_bad_on
     std::fs::write(&file, b"not mozLz4").unwrap();
     assert!(catalog.turn_off_little_zen(&little_zen).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"not mozLz4");
+}
+
+fn links(links: &[&str]) -> Vec<String> {
+    links.iter().map(|l| l.to_string()).collect()
+}
+
+fn direct(state: &CatalogState, l: &[&str]) -> Option<String> {
+    state.direct_target(&links(l)).map(|t| t.id.clone())
+}
+
+#[test]
+fn without_domain_rules_every_link_shows_the_picker() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let state = catalog_in(&env, &dir);
+    assert!(state.domain_rules.is_empty());
+    assert!(state.domain_rule_rows().is_empty());
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]), None);
+    assert_eq!(direct(&state, &["https://example.com/", "file:///C:/Users/anna/a.html"]), None);
+    assert_eq!(direct(&state, &[]), None);
+}
+
+#[test]
+fn a_ruled_batch_opens_in_its_target_and_a_mixed_one_shows_the_picker() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = catalog_in(&env, &dir);
+    state.set_domain_rule("vpn.example.com", "zen:{w}");
+    state.set_domain_rule("mail.example.com", "zen:{w}");
+    state.set_domain_rule("wiki.example.com", "zen:{h}");
+    assert_eq!(direct(&state, &["https://vpn.example.com/login"]).as_deref(), Some("zen:{w}"));
+    assert_eq!(direct(&state, &["https://vpn.example.com/", "https://mail.example.com/"]).as_deref(), Some("zen:{w}"));
+    assert_eq!(direct(&state, &["https://vpn.example.com/", "https://wiki.example.com/"]), None);
+    assert_eq!(direct(&state, &["https://vpn.example.com/", "https://example.org/"]), None);
+}
+
+#[test]
+fn a_hidden_target_still_opens() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = catalog_in(&env, &dir);
+    state.set_hidden("zen:{w}", true);
+    state.set_domain_rule("vpn.example.com", "zen:{w}");
+    assert!(state.picker_entries().iter().all(|e| e.target.id != "zen:{w}"));
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]).as_deref(), Some("zen:{w}"));
+}
+
+#[test]
+fn a_rule_for_a_target_that_is_gone_shows_the_picker_and_is_kept() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let rules: std::collections::BTreeMap<String, String> = [("vpn.example.com".into(), "zen:{gone}".into())].into();
+    Config { domain_rules: Some(rules.clone()), ..Default::default() }.save(&path).unwrap();
+    let catalog = TargetCatalog { environment: &env, config_path: path.clone() };
+    let state = catalog.load();
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]), None);
+    assert_eq!(
+        state.domain_rule_rows(),
+        [DomainRuleRow { host: "vpn.example.com".into(), target_id: "zen:{gone}".into(), target_name: None }]
+    );
+    catalog.save(&state).unwrap();
+    assert_eq!(Config::load(&path).unwrap().domain_rules, Some(rules));
+}
+
+#[test]
+fn a_hand_written_key_matches_and_is_saved_as_written() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"domainRules": {"VPN.Example.com.": "zen:{h}"}}"#).unwrap();
+    let catalog = TargetCatalog { environment: &env, config_path: path.clone() };
+    let mut state = catalog.load();
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]).as_deref(), Some("zen:{h}"));
+    state.rename("zen:{h}", "Zuhause");
+    assert_eq!(
+        state.domain_rule_rows(),
+        [DomainRuleRow {
+            host: "VPN.Example.com.".into(),
+            target_id: "zen:{h}".into(),
+            target_name: Some("Zuhause".into())
+        }]
+    );
+    catalog.save(&state).unwrap();
+    assert_eq!(Config::load(&path).unwrap().domain_rules.unwrap()["VPN.Example.com."], "zen:{h}");
+}
+
+#[test]
+fn of_two_keys_for_one_host_the_first_in_sorted_order_wins() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = catalog_in(&env, &dir);
+    state.domain_rules =
+        [("vpn.example.com".into(), "zen:{w}".into()), ("VPN.example.com".into(), "zen:{h}".into())].into();
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]).as_deref(), Some("zen:{h}"));
+    let hosts: Vec<String> = state.domain_rule_rows().into_iter().map(|r| r.host).collect();
+    assert_eq!(hosts, ["VPN.example.com", "vpn.example.com"]);
+}
+
+#[test]
+fn setting_a_rule_normalizes_replaces_the_same_host_and_refuses_what_is_no_host() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = catalog_in(&env, &dir);
+    state.domain_rules =
+        [("VPN.Example.com.".into(), "zen:{w}".into()), ("mail.example.com".into(), "zen:{w}".into())].into();
+    assert_eq!(
+        state.set_domain_rule(" https://vpn.example.com:8443/login ", "zen:{h}").as_deref(),
+        Some("vpn.example.com")
+    );
+    let expected: std::collections::BTreeMap<String, String> =
+        [("mail.example.com".into(), "zen:{w}".into()), ("vpn.example.com".into(), "zen:{h}".into())].into();
+    assert_eq!(state.domain_rules, expected);
+    for input in ["", "*.example.com", "10.0.0.1", "[::1]", "ftp://vpn.example.com", "vpn example.com"] {
+        assert_eq!(state.set_domain_rule(input, "zen:{w}"), None, "{input}");
+    }
+    assert_eq!(state.domain_rules, expected);
+}
+
+#[test]
+fn domain_rules_round_trip_and_can_be_removed() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let catalog = TargetCatalog { environment: &env, config_path: path.clone() };
+    let mut state = catalog.load();
+    state.set_domain_rule("vpn.example.com", "zen:{w}");
+    catalog.save(&state).unwrap();
+    let mut state = catalog.load();
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]).as_deref(), Some("zen:{w}"));
+    state.remove_domain_rule("vpn.example.com");
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]), None);
+    catalog.save(&state).unwrap();
+    assert_eq!(Config::load(&path).unwrap().domain_rules, None);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("domainRules"));
+}
+
+#[test]
+fn domain_rules_that_map_to_no_target_ids_make_the_config_unreadable() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config.json"), r#"{"domainRules": {"a.com": 5}}"#).unwrap();
+    let state = catalog_in(&env, &dir);
+    assert!(state.config_is_unreadable);
+    assert_eq!(direct(&state, &["https://a.com/"]), None);
 }

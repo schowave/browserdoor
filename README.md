@@ -88,6 +88,8 @@ Click a link in any app and the picker opens at the mouse pointer:
 | `⌘C` | Copy the URL(s) |
 | `Esc`, or a click outside the panel | Cancel |
 
+Links to a host that always belongs in one place can skip the picker: a domain rule opens them straight in their target (see [Configuration](#configuration)).
+
 The menu bar icon has **Settings…** (⌘,) and **Check for Updates…**. If Browserdoor isn't your default browser, the menu tells you and offers to fix it. The app is in English or German, depending on your system language.
 
 ## Configuration
@@ -105,7 +107,10 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
   "targets": {
     "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}": { "label": "Personal", "hotkey": "p" }
   },
-  "zen": { "profilePath": null }
+  "zen": { "profilePath": null },
+  "domainRules": {
+    "vpn.example.com": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}"
+  }
 }
 ```
 
@@ -118,6 +123,7 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
 | `targets.<id>.label` | Display name for the target. |
 | `targets.<id>.hotkey` | A single key that opens this target. Targets without one get number keys. If two targets have the same key, the first one in the list keeps it. |
 | `zen.profilePath` | Zen profile to use when it isn't the default profile from `profiles.ini`. |
+| `domainRules` | Host → target ID. Links to exactly that host open in the target without the picker; `www.example.com` needs a rule of its own. If a link that arrives with them has no rule or another target, or the target is gone, the picker shows as usual. |
 
 Target IDs come in four forms:
 

@@ -1,10 +1,13 @@
 //! The fixtures in `fixtures/` are shared with the Swift tests, so both apps read Zen's files
-//! the same way. `fixtures/zen/zen-sessions.jsonlz4` was written by a real Zen (contract test).
+//! and match domain rules the same way. `fixtures/zen/zen-sessions.jsonlz4` was written by a
+//! real Zen (contract test).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use browserdoor_core::families::{ZenSpace, zen_spaces_from_session_file};
-use browserdoor_core::zen_routing;
+use browserdoor_core::{CatalogState, Config, Target, TargetKind, domain_rules, zen_routing};
+use serde::Deserialize;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name);
@@ -60,5 +63,61 @@ fn turns_little_zen_off_as_macos_does() {
                 assert_eq!(&written, expected, "{}", case["file"]);
             }
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct DomainRuleCases {
+    normalize: Vec<NormalizeCase>,
+    #[serde(rename = "match")]
+    matches: Vec<MatchCase>,
+}
+
+#[derive(Deserialize)]
+struct NormalizeCase {
+    input: String,
+    host: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MatchCase {
+    rules: BTreeMap<String, String>,
+    links: Vec<String>,
+    target: Option<String>,
+}
+
+fn domain_rule_cases() -> DomainRuleCases {
+    serde_json::from_slice(&fixture("domain-rules/cases.json")).unwrap()
+}
+
+/// Input that the URL standard (this app's parser) and Foundation (the macOS app's) read
+/// differently stays out of the fixture: backslashes, percent-encoded hosts, invalid `xn--`
+/// labels, leading or trailing hyphens and underscores, tabs and newlines, ports above 65535.
+#[test]
+fn normalizes_domain_rule_hosts_as_macos_does() {
+    for case in domain_rule_cases().normalize {
+        let host = domain_rules::normalize(&case.input);
+        assert_eq!(host, case.host, "{:?}", case.input);
+        if let Some(host) = host {
+            assert_eq!(domain_rules::normalize(&host).as_ref(), Some(&host), "normalizing {host} again");
+        }
+    }
+}
+
+#[test]
+fn matches_domain_rules_as_macos_does() {
+    let targets: Vec<Target> = ["a", "b"]
+        .iter()
+        .map(|id| Target {
+            id: id.to_string(),
+            name: id.to_uppercase(),
+            kind: TargetKind::App { exe: format!("{id}.exe") },
+        })
+        .collect();
+    for case in domain_rule_cases().matches {
+        let config = Config { domain_rules: Some(case.rules.clone()), ..Default::default() };
+        let state = CatalogState::new(config, targets.clone(), false);
+        let target = state.direct_target(&case.links).map(|t| t.id.clone());
+        assert_eq!(target, case.target, "{:?} {:?}", case.rules, case.links);
     }
 }

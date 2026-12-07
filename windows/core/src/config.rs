@@ -39,6 +39,10 @@ pub struct Config {
     pub targets: Option<BTreeMap<String, TargetOverride>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zen: Option<ZenConfig>,
+    /// Domain rules: host → target ID. Links to these hosts open in their target without the
+    /// picker (SPEC 4.1). Keys stay as written; [`crate::domain_rules::normalize`] reads them.
+    #[serde(rename = "domainRules", skip_serializing_if = "Option::is_none")]
+    pub domain_rules: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug)]
@@ -131,11 +135,23 @@ mod tests {
     #[test]
     fn reads_the_macos_shaped_file_and_ignores_unknown_fields() {
         let json = r#"{"defaultTarget":"zen:{a}","order":["zen:{a}"],"hidden":["app:X"],"extraApps":["C:\\x.exe"],
-            "targets":{"zen:{a}":{"label":"David","hotkey":"d"}},"zen":{"profilePath":null},"future":1}"#;
+            "targets":{"zen:{a}":{"label":"David","hotkey":"d"}},"zen":{"profilePath":null},"future":1,
+            "domainRules":{"vpn.example.com":"zen:{a}"}}"#;
         let c: Config = serde_json::from_str(json).unwrap();
         assert_eq!(c.default_target.as_deref(), Some("zen:{a}"));
         assert_eq!(c.targets.unwrap()["zen:{a}"].hotkey.as_deref(), Some("d"));
         assert_eq!(c.zen, Some(ZenConfig { profile_path: None }));
+        assert_eq!(c.domain_rules.unwrap()["vpn.example.com"], "zen:{a}");
+    }
+
+    #[test]
+    fn domain_rules_are_optional_and_must_map_hosts_to_target_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        Config { default_target: Some("a".into()), ..Default::default() }.save(&path).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("domainRules"));
+        std::fs::write(&path, r#"{"domainRules":{"a.com":5}}"#).unwrap();
+        assert!(Config::load(&path).is_err());
     }
 
     #[test]
