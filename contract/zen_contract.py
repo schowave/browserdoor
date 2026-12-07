@@ -8,7 +8,12 @@
 2. After Zen quits, `<profile>/zen-sessions.jsonlz4` must hold them in `spaces[]` with
    `uuid`, `name`, `icon` and `theme.gradientColors` (SPEC 3.1). The spaces are written to
    `--spaces-out` so the Swift and Rust parsers can be checked against the same file.
-3. Cold start: `zen --profile P --space <Beta> URL` opens URL in Beta, with Beta active.
+   Little Zen (SPEC 3.1): from Zen 1.25 a fresh profile sends links from other apps to a little
+   window, which ignores `--space`. With Zen closed, the test sets the default route for external
+   links to `most-recent-space` in `<profile>/zen-space-routing.jsonlz4`, written the way
+   Browserdoor writes it (literals-only LZ4, the file's other content kept).
+3. Cold start: `zen --profile P --space <Beta> URL` opens URL in Beta, with Beta active, and Zen
+   reads the route that was written.
 4. Running: Zen sits in Alpha; a second `zen --profile P --space <Beta> URL` hands the URL to
    the running instance, which opens it in Beta and switches to Beta.
 
@@ -21,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -45,6 +51,16 @@ PREFS = {
     "browser.sessionstore.resume_from_crash": False,
 }
 
+ROUTING_FILE = "zen-space-routing.jsonlz4"
+ROUTING_MODULE = "resource:///modules/zen/spacerouting/ZenSpaceRoutingManager.sys.mjs"
+# Zen's default route for links from other apps, read from the routing manager; None before
+# Zen had one.
+EXTERNAL_ROUTE_JS = f"""
+const {{gZenSpaceRoutingManager: m}} = ChromeUtils.importESModule('{ROUTING_MODULE}');
+return {{version: Services.appinfo.version, route: m.getDefaultExternalRoute?.() ?? null}};
+"""
+LITTLE_ZEN_VERSION = (1, 25)
+
 COLD_URL = "https://example.com/?browserdoor=cold"
 WARM_URL = "https://example.org/?browserdoor=warm"
 NAME_URL = "https://example.net/?browserdoor=name"
@@ -65,6 +81,24 @@ def read_mozlz4(path: Path) -> dict:
         fail(f"{path.name} does not start with the mozLz4 magic")
     size = struct.unpack("<I", data[8:12])[0]
     return json.loads(lz4.block.decompress(data[12:], uncompressed_size=size))
+
+
+def write_mozlz4_literals(path: Path, data: dict) -> None:
+    """mozLz4 with one LZ4 sequence of literals only, as Browserdoor writes Zen's routing file."""
+    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    n = len(raw)
+    if n < 15:
+        block = bytes([n << 4])
+    else:
+        rest = n - 15
+        block = bytes([0xF0]) + b"\xff" * (rest // 255) + bytes([rest % 255])
+    path.write_bytes(b"mozLz40\0" + struct.pack("<I", n) + block + raw)
+
+
+def version_at_least(version: str, minimum: tuple[int, ...]) -> bool:
+    """`1.25.1b` → (1, 25, 1): each component's leading digits."""
+    parts = tuple(int(m.group()) if (m := re.match(r"\d+", c)) else 0 for c in version.split("."))
+    return parts >= minimum
 
 
 class Zen:
@@ -216,6 +250,12 @@ def main() -> None:
         )
         alpha, beta = made
         log(f"spaces: {json.dumps(zen.state()['spaces'])}")
+        fresh = zen.script(EXTERNAL_ROUTE_JS)
+        log(f"Zen {fresh['version']}, default route for external links: {fresh['route']}")
+        little_zen = version_at_least(fresh["version"], LITTLE_ZEN_VERSION)
+        if little_zen and fresh["route"] != "little-window":
+            fail(f"a fresh profile of Zen {fresh['version']} routes external links to {fresh['route']}, "
+                 "not little-window; Browserdoor's Little Zen check assumes that default (SPEC 3.1)")
         zen.quit()
 
         # 2. The session file, as Browserdoor reads it.
@@ -243,11 +283,25 @@ def main() -> None:
         if a.profile_out:
             shutil.copy(profile / "zen-sessions.jsonlz4", a.profile_out)
 
+        # Little Zen off, written as Browserdoor writes it, with Zen closed.
+        routing_path = profile / ROUTING_FILE
+        routing = read_mozlz4(routing_path) if routing_path.exists() else {}
+        if not isinstance(routing, dict):
+            fail(f"{ROUTING_FILE} is no JSON object: {json.dumps(routing)[:200]}")
+        routing["defaultRouteExternal"] = "most-recent-space"
+        write_mozlz4_literals(routing_path, routing)
+        log(f"wrote {ROUTING_FILE}: {json.dumps(routing)}")
+
         # 3. Cold start into Beta.
         zen.start("--space", beta["uuid"], COLD_URL)
         st = zen.wait_for_tab(COLD_URL)
         st = wait_active(zen, beta)
         expect_in_space(st, COLD_URL, beta, "cold start with --space <uuid>")
+        if little_zen:
+            route = zen.script(EXTERNAL_ROUTE_JS)["route"]
+            if route != "most-recent-space":
+                fail(f"Zen did not read the {ROUTING_FILE} written while it was closed: route {route}")
+            log(f"ok: Zen read {ROUTING_FILE} written while it was closed")
 
         # 4. Running: back to Alpha, then a second process hands over --space Beta.
         zen.script("await gZenWorkspaces.changeWorkspaceWithID(args[0]); return true;", [alpha["uuid"]])
