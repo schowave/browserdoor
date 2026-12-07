@@ -13,7 +13,7 @@ fi
 changed="$(git diff --name-only "$base" HEAD; git diff --name-only HEAD)"
 mac=$(printf '%s\n' "$changed" | grep -c '^Sources/BrowserdoorCore/' || true)
 win=$(printf '%s\n' "$changed" | grep -c '^windows/core/src/' || true)
-if [ "$mac" -gt 0 ] && [ "$win" -gt 0 ] || [ "$mac" -eq 0 ] && [ "$win" -eq 0 ]; then
+if { [ "$mac" -gt 0 ] && [ "$win" -gt 0 ]; } || { [ "$mac" -eq 0 ] && [ "$win" -eq 0 ]; }; then
   echo "check-parity: ok (macOS domain files changed: $mac, Windows: $win)"
   exit 0
 fi
