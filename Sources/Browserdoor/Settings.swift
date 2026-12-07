@@ -705,7 +705,6 @@ private struct DomainsTab: View {
                 }
                 .labelsHidden()
                 .frame(width: 200)
-                .accessibilityLabel(L("Target"))
                 Button(L("Add"), action: add)
                     .disabled(draftHost.trimmingCharacters(in: .whitespaces).isEmpty || newTarget == nil)
             }
