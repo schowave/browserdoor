@@ -221,7 +221,9 @@ impl LaunchPort for WinLaunch {
     }
 
     fn run(&self, command: &LaunchCommand) {
-        // Browserdoor holds the foreground (the picker had it): let the browser take it.
+        // Browserdoor holds the foreground (the picker had it) or may take it (a domain rule opens
+        // the links without the picker; the launch that brought them allowed it, see ipc.rs):
+        // let the browser take it.
         unsafe { AllowSetForegroundWindow(ASFW_ANY) };
         let result = std::process::Command::new(&command.exe)
             .args(&command.args)

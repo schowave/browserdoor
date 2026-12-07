@@ -163,8 +163,8 @@ fn startup(app: &AppHandle) {
     }
 }
 
-/// A launch that reached the resident instance: links open the picker, a plain start shows the
-/// settings (SPEC 6.3), `--quit` ends it.
+/// A launch that reached the resident instance: links open the picker (or the target domain rules
+/// send them to, SPEC 4.1), a plain start shows the settings (SPEC 6.3), `--quit` ends it.
 pub fn handle_launch(app: &AppHandle, launch: Launch) {
     if launch.quit {
         app.exit(0);

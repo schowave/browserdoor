@@ -90,6 +90,8 @@ public struct CatalogState {
     /// Bundle IDs of apps the user added.
     public internal(set) var extraApps: [String]
     public internal(set) var zenProfilePath: String?
+    /// Domain rules as the config has them: host as written → target ID.
+    public internal(set) var domainRules: [String: String]
     /// The config file exists but couldn't be parsed; defaults are in use and saving replaces it.
     public let configIsUnreadable: Bool
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); nil if not.
@@ -105,6 +107,7 @@ public struct CatalogState {
         defaultTarget = base.defaultTarget
         extraApps = base.extraApps ?? []
         zenProfilePath = base.zen?.profilePath
+        domainRules = base.domainRules ?? [:]
     }
 
     /// The config these edits amount to.
@@ -114,6 +117,7 @@ public struct CatalogState {
         config.defaultTarget = defaultTarget
         config.extraApps = extraApps
         config.zen = zenProfilePath.map { Config.Zen(profilePath: $0) }
+        config.domainRules = domainRules.isEmpty ? nil : domainRules
         return config
     }
 
@@ -154,6 +158,41 @@ public struct CatalogState {
     static func keys(of entries: [PickerEntry]) -> [String: Character] {
         Dictionary(entries.compactMap { entry in entry.hotkey.map { (entry.id, $0) } },
                    uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The target that opens `links` without the picker (SPEC 4.1): the one the domain rules
+    /// send every link to, if it is discovered (hidden or not). Nil means the picker shows: no
+    /// rules, a link without one, rules to different targets, or a target that isn't there.
+    public func directTarget(for links: [URL]) -> Target? {
+        guard !domainRules.isEmpty, !links.isEmpty else { return nil }
+        let lookup = ruleLookup
+        var id: String?
+        for link in links {
+            guard let host = DomainRules.host(of: link), let target = lookup[host], id == nil || id == target else {
+                return nil
+            }
+            id = target
+        }
+        return id.flatMap { id in targets.first { $0.id == id } }
+    }
+
+    /// Normalized host → target ID. Of keys for the same host, the first in sorted order wins.
+    private var ruleLookup: [String: String] {
+        var lookup: [String: String] = [:]
+        for key in domainRules.keys.sorted(by: DomainRules.precedes) {
+            if let host = DomainRules.normalize(key), lookup[host] == nil {
+                lookup[host] = domainRules[key]
+            }
+        }
+        return lookup
+    }
+
+    /// The domain rules for the settings, sorted by host as written.
+    public var domainRuleRows: [DomainRuleRow] {
+        domainRules.map { host, id in
+            DomainRuleRow(host: host, targetID: id, targetName: rows.first { $0.id == id }?.displayName)
+        }
+        .sorted { DomainRules.precedes($0.host, $1.host) }
     }
 }
 
@@ -236,9 +275,38 @@ public extension CatalogState {
         zenProfilePath = path.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// Sends links to the host `input` names (a host, or a pasted URL) to target `id`. The
+    /// rule replaces any other for the same host. Input that names no host changes nothing.
+    /// - Returns: the host, or nil if `input` was refused.
+    @discardableResult
+    mutating func setDomainRule(_ input: String, target id: String) -> String? {
+        guard let host = DomainRules.normalize(input) else { return nil }
+        domainRules = domainRules.filter { DomainRules.normalize($0.key) != host }
+        domainRules[host] = id
+        return host
+    }
+
+    /// Removes the rule with this host, as `domainRuleRows` lists it.
+    mutating func removeDomainRule(_ host: String) {
+        domainRules[host] = nil
+    }
+
     private mutating func edit(_ id: String, _ change: (inout TargetSetting) -> Void) {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
         change(&rows[index])
+    }
+}
+
+/// One domain rule as the settings list it.
+public struct DomainRuleRow: Equatable, Sendable, Identifiable {
+    /// The host as the config has it.
+    public var host: String
+    public var targetID: String
+    /// The target's name as the picker shows it; nil if the target isn't discovered right now.
+    public var targetName: String?
+
+    public var id: String {
+        host
     }
 }
 

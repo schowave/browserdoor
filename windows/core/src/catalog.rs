@@ -1,11 +1,12 @@
 //! Target catalog: config + discovery → the targets, their labels, hotkeys and order; saves edits.
 //! The single source for the picker and the settings window.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::config::{Config, ConfigError, TargetOverride, ZenConfig};
 use crate::discovery::{BrowserEnvironment, Discovery};
+use crate::domain_rules;
 use crate::target::Target;
 use crate::target_id::TargetId;
 use crate::zen_routing::{self, LittleZen};
@@ -48,6 +49,16 @@ impl PickerEntry {
     pub fn id(&self) -> &str {
         &self.target.id
     }
+}
+
+/// One domain rule as the settings list it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainRuleRow {
+    /// The host as the config has it.
+    pub host: String,
+    pub target_id: String,
+    /// The target's name as the picker shows it; None if the target isn't discovered right now.
+    pub target_name: Option<String>,
 }
 
 pub struct TargetCatalog<'a> {
@@ -126,6 +137,9 @@ pub struct CatalogState {
     /// Paths of `.exe` files the user added.
     pub extra_apps: Vec<String>,
     pub zen_profile_path: Option<String>,
+    /// Domain rules as the config has them: host as written → target ID. Sorted, so of two keys
+    /// for the same host the first wins, as on macOS.
+    pub domain_rules: BTreeMap<String, String>,
     /// The config file exists but couldn't be parsed; defaults are in use, saving replaces it.
     pub config_is_unreadable: bool,
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); None if not.
@@ -157,6 +171,7 @@ impl CatalogState {
             default_target: base.default_target.clone(),
             extra_apps: base.extra_apps.clone().unwrap_or_default(),
             zen_profile_path: base.zen.as_ref().and_then(|z| z.profile_path.clone()),
+            domain_rules: base.domain_rules.clone().unwrap_or_default(),
             config_is_unreadable,
             little_zen: None,
             base,
@@ -188,6 +203,7 @@ impl CatalogState {
         c.default_target = self.default_target.clone();
         c.extra_apps = Some(self.extra_apps.clone());
         c.zen = self.zen_profile_path.clone().map(|p| ZenConfig { profile_path: Some(p) });
+        c.domain_rules = (!self.domain_rules.is_empty()).then(|| self.domain_rules.clone());
         c
     }
 
@@ -226,6 +242,48 @@ impl CatalogState {
     /// The key each visible target gets in the picker (custom or automatic), by target ID.
     pub fn effective_keys(&self) -> Vec<(String, char)> {
         self.picker_entries().into_iter().filter_map(|e| e.hotkey.map(|k| (e.target.id, k))).collect()
+    }
+
+    /// The target that opens `links` without the picker (SPEC 4.1): the one the domain rules send
+    /// every link to, if it is discovered (hidden or not). None means the picker shows: no rules,
+    /// a link without one, rules to different targets, or a target that isn't there.
+    pub fn direct_target(&self, links: &[String]) -> Option<&Target> {
+        if self.domain_rules.is_empty() || links.is_empty() {
+            return None;
+        }
+        let lookup = self.rule_lookup();
+        let mut id: Option<&str> = None;
+        for link in links {
+            let target = *lookup.get(&domain_rules::host_of(link)?)?;
+            if id.is_some_and(|id| id != target) {
+                return None;
+            }
+            id = Some(target);
+        }
+        self.targets.iter().find(|t| Some(t.id.as_str()) == id)
+    }
+
+    /// Normalized host → target ID. Of keys for the same host, the first in sorted order wins.
+    fn rule_lookup(&self) -> HashMap<String, &str> {
+        let mut lookup = HashMap::new();
+        for (key, target) in &self.domain_rules {
+            if let Some(host) = domain_rules::normalize(key) {
+                lookup.entry(host).or_insert(target.as_str());
+            }
+        }
+        lookup
+    }
+
+    /// The domain rules for the settings, sorted by host as written.
+    pub fn domain_rule_rows(&self) -> Vec<DomainRuleRow> {
+        self.domain_rules
+            .iter()
+            .map(|(host, id)| DomainRuleRow {
+                host: host.clone(),
+                target_id: id.clone(),
+                target_name: self.rows.iter().find(|r| r.id() == id).map(|r| r.display_name().to_string()),
+            })
+            .collect()
     }
 
     // Edits, as the settings window makes them.
@@ -308,6 +366,21 @@ impl CatalogState {
     /// None or empty goes back to Zen's default profile.
     pub fn set_zen_profile(&mut self, path: Option<&str>) {
         self.zen_profile_path = path.filter(|p| !p.is_empty()).map(str::to_string);
+    }
+
+    /// Sends links to the host `input` names (a host, or a pasted URL) to `target`. The rule
+    /// replaces any other for the same host. Input that names no host changes nothing. Returns
+    /// the host, or None if `input` was refused.
+    pub fn set_domain_rule(&mut self, input: &str, target: &str) -> Option<String> {
+        let host = domain_rules::normalize(input)?;
+        self.domain_rules.retain(|key, _| domain_rules::normalize(key).as_ref() != Some(&host));
+        self.domain_rules.insert(host.clone(), target.to_string());
+        Some(host)
+    }
+
+    /// Removes the rule with this host, as `domain_rule_rows` lists it.
+    pub fn remove_domain_rule(&mut self, host: &str) {
+        self.domain_rules.remove(host);
     }
 
     fn edit(&mut self, id: &str, change: impl FnOnce(&mut TargetSetting)) {

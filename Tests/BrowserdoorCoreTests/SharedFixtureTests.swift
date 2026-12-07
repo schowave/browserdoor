@@ -3,7 +3,8 @@ import Foundation
 import Testing
 
 /// The fixtures in `fixtures/` are shared with the Windows app's Rust tests
-/// (`windows/core/tests/shared_fixtures.rs`), so both read Zen's files the same way.
+/// (`windows/core/tests/shared_fixtures.rs`), so both read Zen's files and match domain rules
+/// the same way.
 /// `fixtures/zen/zen-sessions.jsonlz4` was written by a real Zen (`contract/zen_contract.py`).
 struct SharedFixtureTests {
     static let root = URL(fileURLWithPath: #filePath)
@@ -64,6 +65,52 @@ struct SharedFixtureTests {
             } else {
                 #expect(result == nil, "\(item["file"] ?? "nil")")
             }
+        }
+    }
+
+    private struct DomainRuleCases: Decodable {
+        struct Normalize: Decodable {
+            var input: String
+            var host: String?
+        }
+
+        struct Match: Decodable {
+            var rules: [String: String]
+            var links: [String]
+            var target: String?
+        }
+
+        var normalize: [Normalize]
+        var match: [Match]
+    }
+
+    private static func domainRuleCases() throws -> DomainRuleCases {
+        try JSONDecoder().decode(
+            DomainRuleCases.self, from: Data(contentsOf: root.appendingPathComponent("domain-rules/cases.json"))
+        )
+    }
+
+    /// Input that Foundation and the URL standard (the Windows app's parser) read differently
+    /// stays out of the fixture: backslashes, percent-encoded hosts, invalid `xn--` labels,
+    /// leading or trailing hyphens and underscores, tabs and newlines, ports above 65535.
+    @Test func normalizesDomainRuleHostsAsWindowsDoes() throws {
+        for item in try Self.domainRuleCases().normalize {
+            let host = DomainRules.normalize(item.input)
+            #expect(host == item.host, "\(item.input)")
+            if let host {
+                #expect(DomainRules.normalize(host) == host, "normalizing \(host) again")
+            }
+        }
+    }
+
+    @Test func matchesDomainRulesAsWindowsDoes() throws {
+        let targets = ["a", "b"].map {
+            Target(id: $0, name: $0.uppercased(), kind: .app(URL(fileURLWithPath: "/Applications/\($0).app")))
+        }
+        for item in try Self.domainRuleCases().match {
+            let state = CatalogState(base: Config(domainRules: item.rules), targets: targets, configIsUnreadable: false)
+            let links = try item.links.map { try #require(URL(string: $0)) }
+            #expect(state.directTarget(for: links)?.id == item.target, "\(item.rules) \(item.links)")
         }
     }
 }

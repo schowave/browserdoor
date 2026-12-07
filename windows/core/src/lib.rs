@@ -9,6 +9,7 @@ pub mod badge;
 pub mod catalog;
 pub mod config;
 pub mod discovery;
+pub mod domain_rules;
 pub mod families;
 pub mod ini;
 pub mod link_display;
@@ -25,7 +26,7 @@ pub mod update;
 pub mod url_policy;
 pub mod zen_routing;
 
-pub use catalog::{CatalogState, PickerEntry, TargetCatalog, TargetSetting};
+pub use catalog::{CatalogState, DomainRuleRow, PickerEntry, TargetCatalog, TargetSetting};
 pub use config::Config;
 pub use discovery::{BrowserEnvironment, Discovery, ExeInfo, RegisteredApp};
 pub use opener::{LaunchPort, LinkOpener};
