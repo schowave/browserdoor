@@ -91,8 +91,9 @@ struct SharedFixtureTests {
     }
 
     /// Input that Foundation and the URL standard (the Windows app's parser) read differently
-    /// stays out of the fixture: backslashes, percent-encoded hosts, invalid `xn--` labels,
-    /// leading or trailing hyphens and underscores, tabs and newlines, ports above 65535.
+    /// stays out of the fixture: backslashes, more than two slashes after the scheme (so a typed
+    /// `//host`), percent-encoded hosts, invalid `xn--` labels, leading or trailing hyphens and
+    /// underscores, tabs and newlines, ports above 65535.
     @Test func normalizesDomainRuleHostsAsWindowsDoes() throws {
         for item in try Self.domainRuleCases().normalize {
             let host = DomainRules.normalize(item.input)

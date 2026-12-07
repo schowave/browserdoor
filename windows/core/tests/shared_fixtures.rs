@@ -91,8 +91,9 @@ fn domain_rule_cases() -> DomainRuleCases {
 }
 
 /// Input that the URL standard (this app's parser) and Foundation (the macOS app's) read
-/// differently stays out of the fixture: backslashes, percent-encoded hosts, invalid `xn--`
-/// labels, leading or trailing hyphens and underscores, tabs and newlines, ports above 65535.
+/// differently stays out of the fixture: backslashes, more than two slashes after the scheme (so a
+/// typed `//host`), percent-encoded hosts, invalid `xn--` labels, leading or trailing hyphens and
+/// underscores, tabs and newlines, ports above 65535.
 #[test]
 fn normalizes_domain_rule_hosts_as_macos_does() {
     for case in domain_rule_cases().normalize {
