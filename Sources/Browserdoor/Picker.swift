@@ -184,6 +184,16 @@ struct PickerView: View {
             if session.configIsUnreadable {
                 Text(L("config.json is invalid; using defaults")).font(.caption).foregroundStyle(.orange)
             }
+            if session.littleZen {
+                // Opens the settings on the Targets pane, which can turn Little Zen off (SPEC 3.1).
+                Button { onInput(.settingsButton) } label: {
+                    Text(L("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(10)
         .frame(width: 320)

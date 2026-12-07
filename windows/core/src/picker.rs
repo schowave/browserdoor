@@ -77,6 +77,9 @@ pub struct PickerSession {
     /// The links were copied during this session.
     pub copied: bool,
     pub config_is_unreadable: bool,
+    /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); the picker
+    /// says so and points to the settings.
+    pub little_zen: bool,
     /// The row `Enter` opens until the selection moves; it carries the ↩ mark.
     pub default_row: Option<usize>,
     pub badges: HashMap<String, ProfileBadge>,
@@ -101,6 +104,7 @@ impl PickerSession {
             entries,
             copied: false,
             config_is_unreadable,
+            little_zen: false,
             default_row,
             badges,
             first_pointer: None,
@@ -111,7 +115,9 @@ impl PickerSession {
     pub fn from_catalog(links: Vec<String>, catalog: &CatalogState) -> Self {
         let entries = catalog.picker_entries();
         let default = catalog.default_index(&entries);
-        PickerSession::new(links, entries, default, catalog.config_is_unreadable)
+        let mut session = PickerSession::new(links, entries, default, catalog.config_is_unreadable);
+        session.little_zen = catalog.little_zen.is_some();
+        session
     }
 
     /// More links arrived while the picker is open; one choice opens them all.

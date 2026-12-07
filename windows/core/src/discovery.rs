@@ -6,6 +6,7 @@ use crate::families::{self, ZenSpace};
 use crate::paths;
 use crate::target::{Target, TargetKind};
 use crate::target_id::TargetId;
+use crate::zen_routing::{self, LittleZen};
 
 /// A browser registered under `Software\Clients\StartMenuInternet` (HKCU or HKLM).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,9 +165,7 @@ impl Discovery<'_> {
     /// `application.ini`), an unreadable session or no spaces: one plain entry.
     fn zen_targets(&self, app: &RegisteredApp) -> Vec<Target> {
         let fallback = || vec![plain(&app.app_id, &app.name, &app.exe)];
-        let version = self
-            .text(&paths::join(paths::parent(&app.exe), "application.ini"))
-            .and_then(|ini| families::gecko_app_version(&ini));
+        let version = self.zen_version(&app.exe);
         if !families::version_at_least(version.as_deref(), &families::ZEN_MINIMUM_SPACE_VERSION) {
             return fallback();
         }
@@ -191,16 +190,38 @@ impl Discovery<'_> {
     }
 
     fn zen_spaces(&self) -> Option<Vec<ZenSpace>> {
-        let profile = match &self.zen_profile_override {
-            Some(p) => p.clone(),
+        families::zen_spaces_from_session_file(
+            &self.environment.contents(&paths::join(&self.zen_profile()?, families::ZEN_SESSION_FILE))?,
+        )
+    }
+
+    /// The configured profile, else Zen's default one from `profiles.ini`.
+    fn zen_profile(&self) -> Option<String> {
+        match &self.zen_profile_override {
+            Some(p) => Some(p.clone()),
             None => {
                 let root = paths::join(&self.environment.roaming_app_data(), families::ZEN_DATA_DIRECTORY);
-                families::zen_default_profile(&self.text(&paths::join(&root, "profiles.ini"))?, &root)?
+                families::zen_default_profile(&self.text(&paths::join(&root, "profiles.ini"))?, &root)
             }
-        };
-        families::zen_spaces_from_session_file(
-            &self.environment.contents(&paths::join(&profile, families::ZEN_SESSION_FILE))?,
-        )
+        }
+    }
+
+    /// `[App] Version` of the `application.ini` next to `zen.exe`.
+    fn zen_version(&self, exe: &str) -> Option<String> {
+        self.text(&paths::join(paths::parent(exe), "application.ini")).and_then(|ini| families::gecko_app_version(&ini))
+    }
+
+    /// Set if a Zen space is among `targets` and that Zen sends links from other apps to Little
+    /// Zen (SPEC 3.1). Its routing file is read again each time.
+    pub fn little_zen(&self, targets: &[Target]) -> Option<LittleZen> {
+        let exe = targets.iter().find_map(|t| match &t.kind {
+            TargetKind::ZenSpace { exe, .. } => Some(exe),
+            _ => None,
+        })?;
+        let routing_file = paths::join(&self.zen_profile()?, zen_routing::FILE_NAME);
+        let data = self.environment.contents(&routing_file);
+        zen_routing::opens_in_little_zen(self.zen_version(exe).as_deref(), data.as_deref())
+            .then(|| LittleZen { exe: exe.clone(), routing_file })
     }
 }
 

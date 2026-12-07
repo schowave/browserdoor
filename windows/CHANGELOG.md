@@ -2,7 +2,9 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
-## Unreleased
+## 0.1.2 – 2026-12-07
+
+- Zen 1.25 opens links from other apps in its new Little Zen window, which ignores the space you pick, so links landed in the wrong space. Browserdoor now notices this, says so in the picker, and offers **Turn Off Little Zen…** under Settings → Targets: it sets Zen's "Default route for external links" to "Most recent space" (quit Zen first). You can also change it in Zen under Library → Routing.
 
 ## 0.1.1 – 2026-11-25
 

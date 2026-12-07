@@ -55,6 +55,11 @@ const de: Record<string, string> = {
   "Show in Explorer": "Im Explorer zeigen",
   "Default target": "Standardziel",
   "Hidden": "Ausgeblendet",
+  "Zen opens links in Little Zen, not in the space you pick. Fix in Settings…":
+    "Zen öffnet Links in Little Zen, nicht im gewählten Space. In den Einstellungen beheben…",
+  "Zen opens links from other apps in Little Zen, so they don't go to the space you pick.":
+    "Zen öffnet Links aus anderen Apps in Little Zen, deshalb landen sie nicht im gewählten Space.",
+  "Turn Off Little Zen…": "Little Zen ausschalten…",
 };
 
 const german = (navigator.language || "en").toLowerCase().startsWith("de");

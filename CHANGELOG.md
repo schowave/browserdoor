@@ -2,6 +2,10 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## v0.8.1 – 2026-12-07
+
+- Zen 1.25 opens links from other apps in its new Little Zen window, which ignores the space you pick, so links landed in the wrong space. Browserdoor now notices this, says so in the picker, and offers **Turn Off Little Zen…** under Settings → Targets: it sets Zen's "Default route for external links" to "Most recent space" (quit Zen first). You can also change it in Zen under Library → Routing.
+
 ## v0.8.0 – 2026-11-14
 
 - Browserdoor is also available as a download for Macs without Homebrew: a DMG signed with Developer ID and notarized by Apple, so it opens without a warning. It updates itself; the Homebrew install keeps updating through `brew upgrade`.

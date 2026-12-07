@@ -26,4 +26,44 @@ struct SharedFixtureTests {
         #expect(spaces.map(\.name) == expected.map(\.name))
         #expect(spaces.map(\.emojiIcon) == expected.map(\.icon))
     }
+
+    /// `fixtures/zen/routing.json`: a case's `file` as the bytes of zen-space-routing.jsonlz4.
+    private static func routingFile(_ value: Any) throws -> Data? {
+        switch value {
+        case is NSNull: nil
+        case let text as String where text == "corrupt": Data("not mozLz4".utf8)
+        default: try MozLz4.compress(JSONSerialization.data(withJSONObject: value))
+        }
+    }
+
+    private static func routingCases() throws -> [String: Any] {
+        let data = try Data(contentsOf: root.appendingPathComponent("zen/routing.json"))
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @Test func tellsLittleZenAsWindowsDoes() throws {
+        let cases = try #require(Self.routingCases()["littleZen"] as? [[String: Any]])
+        #expect(!cases.isEmpty)
+        for item in cases {
+            let version = try #require(item["version"] as? String)
+            let file = try Self.routingFile(item["file"] as Any)
+            #expect(ZenRouting.opensInLittleZen(version: version, routingFile: file) == item["littleZen"] as? Bool,
+                    "\(version) \(item["file"] ?? "nil")")
+        }
+    }
+
+    @Test func turnsLittleZenOffAsWindowsDoes() throws {
+        let cases = try #require(Self.routingCases()["set"] as? [[String: Any]])
+        #expect(!cases.isEmpty)
+        for item in cases {
+            let file = try Self.routingFile(item["file"] as Any)
+            let result = try? ZenRouting.settingMostRecentSpace(file)
+            if let expected = item["result"] as? [String: Any] {
+                let written = try JSONSerialization.jsonObject(with: MozLz4.decompress(#require(result)))
+                #expect((written as? NSDictionary) == expected as NSDictionary, "\(item["file"] ?? "nil")")
+            } else {
+                #expect(result == nil, "\(item["file"] ?? "nil")")
+            }
+        }
+    }
 }

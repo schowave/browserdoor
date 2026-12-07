@@ -1,9 +1,27 @@
 import Foundation
 
-/// Decoder for Mozilla's `mozLz4` container (`*.jsonlz4`, `*.mozlz4`).
+/// Mozilla's `mozLz4` container (`*.jsonlz4`, `*.mozlz4`): decoding, and a plain encoder.
 ///
 /// Layout: 8-byte magic `mozLz40\0`, uint32 LE decompressed size, raw LZ4 block.
 public enum MozLz4 {
+    /// `data` as mozLz4 with one LZ4 sequence of literals only: valid LZ4 without compressing,
+    /// enough for the small files Browserdoor writes (Zen's routing file, SPEC 3.1).
+    static func compress(_ data: Data) -> Data {
+        let size = data.count
+        var out = Data(magic)
+        out.append(contentsOf: (0 ..< 4).map { UInt8(truncatingIfNeeded: size >> (8 * $0)) })
+        if size < 15 {
+            out.append(UInt8(size << 4))
+        } else {
+            out.append(0xF0)
+            let rest = size - 15
+            out.append(contentsOf: [UInt8](repeating: 255, count: rest / 255))
+            out.append(UInt8(rest % 255))
+        }
+        out.append(data)
+        return out
+    }
+
     public enum DecodeError: Error, Equatable {
         case badMagic
         case truncated

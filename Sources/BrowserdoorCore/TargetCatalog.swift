@@ -24,7 +24,20 @@ public struct TargetCatalog {
             config = Config()
             unreadable = true
         }
-        return CatalogState(base: config, targets: discover(config), configIsUnreadable: unreadable)
+        return withLittleZen(CatalogState(base: config, targets: discover(config), configIsUnreadable: unreadable))
+    }
+
+    /// Sets Zen's default route for external links to the most recent space, keeping the rest of
+    /// its routing file (SPEC 3.1). Only while Zen isn't running: a running Zen keeps the file in
+    /// memory and would write its own copy back.
+    public func turnOffLittleZen(_ littleZen: LittleZen) throws {
+        let data: Data?
+        do {
+            data = try Data(contentsOf: littleZen.routingFile)
+        } catch CocoaError.fileReadNoSuchFile {
+            data = nil
+        }
+        try ZenRouting.settingMostRecentSpace(data).write(to: littleZen.routingFile, options: .atomic)
     }
 
     /// Writes the edits. Re-discovers when the edit changes what can be discovered (extra apps,
@@ -35,7 +48,23 @@ public struct TargetCatalog {
         try config.save(to: configURL)
         let rediscover = config.extraApps != state.base.extraApps || config.zen != state.base.zen
         let targets = rediscover ? discover(config) : state.targets
-        return CatalogState(base: config, targets: targets, configIsUnreadable: false)
+        return withLittleZen(CatalogState(base: config, targets: targets, configIsUnreadable: false))
+    }
+
+    /// The state, with `littleZen` set if a Zen space is a target and that Zen sends links from
+    /// other apps to Little Zen (SPEC 3.1). Its routing file is read again each time.
+    private func withLittleZen(_ state: CatalogState) -> CatalogState {
+        guard
+            let zen = state.targets.lazy.compactMap({ $0.kind as? ZenSpaceKind }).first,
+            let profile = zen.profile ?? ZenBrowser.defaultProfile(environment)
+        else { return state }
+        let file = profile.appendingPathComponent(ZenRouting.fileName)
+        guard ZenRouting.opensInLittleZen(version: zen.version, routingFile: environment.contents(of: file)) else {
+            return state
+        }
+        var state = state
+        state.littleZen = LittleZen(app: zen.app, routingFile: file)
+        return state
     }
 
     private func discover(_ config: Config) -> [Target] {
@@ -63,6 +92,8 @@ public struct CatalogState {
     public internal(set) var zenProfilePath: String?
     /// The config file exists but couldn't be parsed; defaults are in use and saving replaces it.
     public let configIsUnreadable: Bool
+    /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); nil if not.
+    public internal(set) var littleZen: LittleZen?
 
     let base: Config
 

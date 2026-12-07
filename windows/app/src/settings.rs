@@ -4,7 +4,7 @@
 use browserdoor_core::{CatalogState, TargetCatalog};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::app::AppState;
 use crate::i18n::t;
@@ -170,6 +170,45 @@ pub async fn settings_pick_zen_profile(app: AppHandle) -> SettingsView {
         Some(path) => edit(&app, |c| c.set_zen_profile(Some(&path.display().to_string()))),
         None => view(&app, None),
     }
+}
+
+/// Sets Zen's default route for external links to the most recent space, after asking (SPEC 3.1).
+/// While Zen runs it only asks to quit Zen: a running Zen would write its own copy back.
+#[tauri::command]
+pub async fn settings_turn_off_little_zen(app: AppHandle) -> SettingsView {
+    // Decide on a fresh look at Zen's routing file, not on the state the window last showed.
+    if let Ok(mut c) = app.state::<AppState>().catalog.lock() {
+        *c = None;
+    }
+    let Some(little_zen) = with_catalog(&app, |c| c.little_zen.clone()) else { return view(&app, None) };
+    if system::is_running(&little_zen.exe) {
+        app.dialog()
+            .message(t("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again."))
+            .title(t("Quit Zen First"))
+            .blocking_show();
+        return view(&app, None);
+    }
+    let confirmed = app
+        .dialog()
+        .message(t("Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing."))
+        .title(t("Turn Off Little Zen?"))
+        .buttons(MessageDialogButtons::OkCancelCustom(t("Turn Off"), t("Cancel")))
+        .blocking_show();
+    if !confirmed {
+        return view(&app, None);
+    }
+    let env = env();
+    if let Err(e) =
+        (TargetCatalog { environment: &env, config_path: prefs::config_path() }).turn_off_little_zen(&little_zen)
+    {
+        system::log(&format!("turning off Little Zen failed: {e}"));
+        app.dialog()
+            .message(t("Couldn't change Zen's setting: {e}").replace("{e}", &e))
+            .kind(MessageDialogKind::Error)
+            .title("Browserdoor")
+            .blocking_show();
+    }
+    settings_state(app)
 }
 
 #[tauri::command]

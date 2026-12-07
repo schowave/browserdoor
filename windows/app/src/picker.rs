@@ -96,7 +96,7 @@ pub fn present(app: &AppHandle, links: Vec<String>) {
 /// Logical height of the picker for its rows; the page reports its real height afterwards.
 fn estimated_height(session: &PickerSession) -> f64 {
     let rows = if session.entries.is_empty() { 2.4 } else { session.entries.len() as f64 };
-    let notice = if session.config_is_unreadable { 34.0 } else { 0.0 };
+    let notice = if session.config_is_unreadable { 34.0 } else { 0.0 } + if session.little_zen { 34.0 } else { 0.0 };
     8.0 + 40.0 + notice + 6.0 + rows * 40.0 + 44.0
 }
 

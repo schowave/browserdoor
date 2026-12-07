@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use browserdoor_core::{
-    BrowserEnvironment, CatalogState, Config, ExeInfo, PickerSession, RegisteredApp, TargetCatalog, TargetKind, mozlz4,
+    BrowserEnvironment, CatalogState, Config, ExeInfo, LittleZen, PickerSession, RegisteredApp, TargetCatalog,
+    TargetKind, mozlz4, zen_routing,
 };
 
 const LOCAL: &str = r"C:\Users\anna\AppData\Local";
@@ -53,7 +54,7 @@ impl BrowserEnvironment for FakeWindows {
 }
 
 fn zen_session(spaces: &str) -> Vec<u8> {
-    mozlz4::wrap_literal(format!(r#"{{"spaces":[{spaces}]}}"#).as_bytes())
+    mozlz4::compress(format!(r#"{{"spaces":[{spaces}]}}"#).as_bytes())
 }
 
 fn windows() -> FakeWindows {
@@ -214,4 +215,71 @@ fn unreadable_config_falls_back_to_defaults_and_says_so() {
     assert!(listing.contains(
         "zen:{w}\tWork\tdefault\t\"C:\\Program Files\\Zen Browser\\zen.exe\" --space {w} https://example.com/"
     ));
+}
+
+// Little Zen (SPEC 3.1)
+
+const ROUTING_FILE: &str = r"C:\Users\anna\AppData\Roaming\zen\Profiles\z.Default (release)\zen-space-routing.jsonlz4";
+
+#[test]
+fn zen_1_25_without_a_route_opens_links_in_little_zen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = windows();
+    env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
+    let state = catalog_in(&env, &dir);
+    let little_zen = state.little_zen.clone().unwrap();
+    assert_eq!(little_zen.exe, ZEN_EXE);
+    assert_eq!(little_zen.routing_file.to_lowercase(), ROUTING_FILE.to_lowercase());
+    assert!(PickerSession::from_catalog(vec![], &state).little_zen);
+}
+
+#[test]
+fn zen_1_24_and_a_route_to_the_most_recent_space_are_fine() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(catalog_in(&windows(), &dir).little_zen.is_none());
+    let mut env = windows();
+    env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
+    env.file(ROUTING_FILE, mozlz4::compress(br#"{"routes":[],"defaultRouteExternal":"most-recent-space"}"#));
+    let state = catalog_in(&env, &dir);
+    assert!(state.little_zen.is_none());
+    assert!(!PickerSession::from_catalog(vec![], &state).little_zen);
+}
+
+#[test]
+fn without_zen_spaces_there_is_nothing_to_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = windows();
+    env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
+    env.files.retain(|k, _| !k.ends_with("zen-sessions.jsonlz4"));
+    assert!(catalog_in(&env, &dir).little_zen.is_none());
+}
+
+#[test]
+fn turning_little_zen_off_creates_the_file_keeps_what_is_in_it_and_leaves_bad_ones_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(zen_routing::FILE_NAME);
+    let little_zen = LittleZen { exe: ZEN_EXE.into(), routing_file: file.display().to_string() };
+    let env = windows();
+    let catalog = TargetCatalog { environment: &env, config_path: dir.path().join("config.json") };
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&mozlz4::decompress(&std::fs::read(&file).unwrap()).unwrap()).unwrap()
+    };
+
+    catalog.turn_off_little_zen(&little_zen).unwrap();
+    assert_eq!(read(), serde_json::json!({"defaultRouteExternal": "most-recent-space", "routes": []}));
+
+    std::fs::write(
+        &file,
+        mozlz4::compress(br#"{"routes":[{"reference":"x"}],"defaultRouteExternal":"little-window"}"#),
+    )
+    .unwrap();
+    catalog.turn_off_little_zen(&little_zen).unwrap();
+    assert_eq!(
+        read(),
+        serde_json::json!({"defaultRouteExternal": "most-recent-space", "routes": [{"reference": "x"}]})
+    );
+
+    std::fs::write(&file, b"not mozLz4").unwrap();
+    assert!(catalog.turn_off_little_zen(&little_zen).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"not mozLz4");
 }

@@ -155,6 +155,12 @@ You need Zen 1.24 or later, since that's where `--space` came in. If you don't u
 </details>
 
 <details>
+<summary><b>Links open in a small Zen window instead of the space I picked</b></summary>
+
+That's Zen's *Little Zen*: from Zen 1.25 it opens links from other apps in a small window, which ignores the space Browserdoor asks for. Browserdoor notices this, says so in the picker and offers **Turn Off Little Zen…** under *Settings → Targets*. It sets Zen's "Default route for external links" to "Most recent space" (your routes in Zen stay); quit Zen before you click it. You can also set it yourself in Zen under Library → Routing.
+</details>
+
+<details>
 <summary><b>Firefox shows profiles I never use</b></summary>
 
 Firefox creates a profile for every installation it has seen, and old ones stay in `profiles.ini`. Hide them under *Settings → Targets*, or delete them in `about:profiles`. Browserdoor already leaves out the empty `default` profile Firefox creates next to `default-release`.

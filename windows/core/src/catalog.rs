@@ -8,6 +8,7 @@ use crate::config::{Config, ConfigError, TargetOverride, ZenConfig};
 use crate::discovery::{BrowserEnvironment, Discovery};
 use crate::target::Target;
 use crate::target_id::TargetId;
+use crate::zen_routing::{self, LittleZen};
 
 /// One row of the settings window's target list: a discovered target plus its user settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +63,24 @@ impl TargetCatalog<'_> {
             Err(_) => (Config::default(), true),
         };
         let targets = self.discover(&config);
-        CatalogState::new(config, targets, unreadable)
+        self.with_little_zen(CatalogState::new(config, targets, unreadable))
+    }
+
+    /// Sets Zen's default route for external links to the most recent space, keeping the rest of
+    /// its routing file (SPEC 3.1). Only while Zen isn't running: a running Zen keeps the file in
+    /// memory and would write its own copy back.
+    pub fn turn_off_little_zen(&self, little_zen: &LittleZen) -> Result<(), String> {
+        let path = PathBuf::from(&little_zen.routing_file);
+        let data = match std::fs::read(&path) {
+            Ok(data) => Some(data),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        let written = zen_routing::setting_most_recent_space(data.as_deref())
+            .map_err(|_| format!("{} can't be read", zen_routing::FILE_NAME))?;
+        let tmp = path.with_extension("jsonlz4.tmp");
+        std::fs::write(&tmp, written).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
     }
 
     /// Writes the edits. Re-discovers when an edit changes what can be discovered (extra apps,
@@ -72,16 +90,25 @@ impl TargetCatalog<'_> {
         config.save(&self.config_path)?;
         let rediscover = config.extra_apps != state.base.extra_apps || config.zen != state.base.zen;
         let targets = if rediscover { self.discover(&config) } else { state.targets.clone() };
-        Ok(CatalogState::new(config, targets, false))
+        Ok(self.with_little_zen(CatalogState::new(config, targets, false)))
     }
 
     fn discover(&self, config: &Config) -> Vec<Target> {
+        self.discovery(config).discover()
+    }
+
+    fn discovery(&self, config: &Config) -> Discovery<'_> {
         Discovery {
             environment: self.environment,
             zen_profile_override: config.zen.as_ref().and_then(|z| z.profile_path.clone()).filter(|p| !p.is_empty()),
             extra_apps: config.extra_apps.clone().unwrap_or_default(),
         }
-        .discover()
+    }
+
+    /// The state, with `little_zen` set if Zen sends links from other apps to Little Zen.
+    fn with_little_zen(&self, mut state: CatalogState) -> CatalogState {
+        state.little_zen = self.discovery(&state.base).little_zen(&state.targets);
+        state
     }
 }
 
@@ -98,6 +125,8 @@ pub struct CatalogState {
     pub zen_profile_path: Option<String>,
     /// The config file exists but couldn't be parsed; defaults are in use, saving replaces it.
     pub config_is_unreadable: bool,
+    /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); None if not.
+    pub little_zen: Option<LittleZen>,
     base: Config,
 }
 
@@ -126,6 +155,7 @@ impl CatalogState {
             extra_apps: base.extra_apps.clone().unwrap_or_default(),
             zen_profile_path: base.zen.as_ref().and_then(|z| z.profile_path.clone()),
             config_is_unreadable,
+            little_zen: None,
             base,
         }
     }

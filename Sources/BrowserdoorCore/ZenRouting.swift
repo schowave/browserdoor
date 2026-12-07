@@ -1,0 +1,60 @@
+import Foundation
+
+/// Little Zen (SPEC 3.1): from Zen 1.25, links from other apps go to Zen's default route for
+/// external links, and without one to a little window that ignores `--space`. The route lives in
+/// `<profile>/zen-space-routing.jsonlz4`. `fixtures/zen/routing.json` pins the results; the
+/// Windows app reads it too.
+public enum ZenRouting {
+    public static let fileName = "zen-space-routing.jsonlz4"
+    /// First Zen version whose links from other apps go to Little Zen by default.
+    static let littleZenVersion = [1, 25]
+    static let routeKey = "defaultRouteExternal"
+    static let littleWindow = "little-window"
+    static let mostRecentSpace = "most-recent-space"
+
+    public enum WriteError: Error, Equatable {
+        /// The file is there but isn't a mozLz4 JSON object; Browserdoor leaves it alone.
+        case unreadable
+    }
+
+    /// Whether Zen `version` sends links from other apps to Little Zen, given its routing file
+    /// (nil: there is none, so Zen's default applies). A file that can't be read gives false:
+    /// Browserdoor can't tell, and wouldn't overwrite it.
+    static func opensInLittleZen(version: String?, routingFile data: Data?) -> Bool {
+        guard Discovery.versionAtLeast(version, littleZenVersion) else { return false }
+        guard let data else { return true }
+        guard let object = try? routes(data) else { return false }
+        let route = object[routeKey] as? String
+        return route == nil || route == littleWindow
+    }
+
+    /// The routing file with the default route for external links set to the most recent space;
+    /// everything else in it (Zen's routes) kept. `data` nil: there is no file yet.
+    static func settingMostRecentSpace(_ data: Data?) throws(WriteError) -> Data {
+        var object = try data.map(routes) ?? [:]
+        object[routeKey] = mostRecentSpace
+        if object["routes"] == nil {
+            object["routes"] = [Any]()
+        }
+        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+            throw .unreadable
+        }
+        return MozLz4.compress(json)
+    }
+
+    private static func routes(_ data: Data) throws(WriteError) -> [String: Any] {
+        guard let json = try? MozLz4.decompress(data),
+              let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+        else { throw .unreadable }
+        return object
+    }
+}
+
+/// Zen sends links from other apps to Little Zen, so the space chosen in the picker is ignored
+/// (SPEC 3.1). `TargetCatalog.turnOffLittleZen` sets Zen's route back, while Zen isn't running.
+public struct LittleZen: Equatable, Sendable {
+    /// The Zen app, to tell whether it is running.
+    public var app: URL
+    /// `zen-space-routing.jsonlz4` in the profile Browserdoor reads the spaces from.
+    public var routingFile: URL
+}

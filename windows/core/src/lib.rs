@@ -23,6 +23,7 @@ pub mod target;
 pub mod target_id;
 pub mod update;
 pub mod url_policy;
+pub mod zen_routing;
 
 pub use catalog::{CatalogState, PickerEntry, TargetCatalog, TargetSetting};
 pub use config::Config;
@@ -31,3 +32,4 @@ pub use opener::{LaunchPort, LinkOpener};
 pub use picker::{PickerEffect, PickerInput, PickerSession};
 pub use target::{LaunchCommand, Target, TargetKind};
 pub use target_id::TargetId;
+pub use zen_routing::LittleZen;

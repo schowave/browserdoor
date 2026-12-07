@@ -44,6 +44,17 @@ pub fn t(key: &str) -> String {
         }
         "Version {v}" => "Version {v}",
         "The clipboard holds no web link." => "In der Zwischenablage ist kein Weblink.",
+        "Quit Zen First" => "Zuerst Zen beenden",
+        "Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again." => {
+            "Zen hält diese Einstellung, solange es läuft, und würde seine eigene zurückschreiben. Beende Zen und klicke dann noch einmal auf „Little Zen ausschalten…“."
+        }
+        "Turn Off Little Zen?" => "Little Zen ausschalten?",
+        "Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing." => {
+            "Zen öffnet Links aus anderen Apps in Little Zen, einem kleinen Fenster, das den in Browserdoor gewählten Space ignoriert. Browserdoor stellt in Zen „Default route for external links“ auf „Most recent space“; deine Routen in Zen bleiben, wie sie sind. Zurückstellen kannst du das in Zen unter Library → Routing."
+        }
+        "Turn Off" => "Ausschalten",
+        "Cancel" => "Abbrechen",
+        "Couldn't change Zen's setting: {e}" => "Zens Einstellung konnte nicht geändert werden: {e}",
         other => return other.to_string(),
     }
     .to_string()

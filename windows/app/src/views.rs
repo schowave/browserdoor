@@ -66,6 +66,7 @@ pub struct PickerView {
     default_row: Option<usize>,
     copied: bool,
     config_unreadable: bool,
+    little_zen: bool,
     accent: String,
 }
 
@@ -98,6 +99,7 @@ pub fn picker(state: &AppState, session: &PickerSession) -> PickerView {
         default_row: session.default_row,
         copied: session.copied,
         config_unreadable: session.config_is_unreadable,
+        little_zen: session.little_zen,
         accent: registry::accent_color(),
     }
 }
@@ -139,6 +141,8 @@ pub struct SettingsView {
     zen_profile_path: Option<String>,
     config_path: String,
     config_unreadable: bool,
+    /// Zen sends links from other apps to Little Zen (SPEC 3.1); the Targets tab offers to fix it.
+    little_zen: bool,
     accent: String,
 }
 
@@ -179,6 +183,7 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
         zen_profile_path: catalog.zen_profile_path.clone(),
         config_path: prefs::config_path().display().to_string(),
         config_unreadable: catalog.config_is_unreadable,
+        little_zen: catalog.little_zen.is_some(),
         accent: registry::accent_color(),
     }
 }

@@ -207,6 +207,12 @@
       </section>
     {:else if tab === "targets"}
       <section class="pane targets">
+        {#if view.littleZen}
+          <div class="card warning" role="alert">
+            <span>{t("Zen opens links from other apps in Little Zen, so they don't go to the space you pick.")}</span>
+            <button onclick={() => run(settings.turnOffLittleZen())}>{t("Turn Off Little Zen…")}</button>
+          </div>
+        {/if}
         <div class="list" role="list">
           {#each view.rows as row, i (row.id)}
             <!-- Sorting by keyboard: Alt+↑/↓ (onRowKey). -->
@@ -466,6 +472,10 @@
 
   .error {
     color: #c42b1c;
+  }
+
+  .card.warning {
+    background: rgb(252 225 0 / 0.14);
   }
 
   .path {

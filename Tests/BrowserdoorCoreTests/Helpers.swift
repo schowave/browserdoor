@@ -1,25 +1,9 @@
 @testable import BrowserdoorCore
 import Foundation
 
-/// Wraps `payload` in a mozLz4 container using a literal-only LZ4 block.
-/// Valid LZ4 (one sequence, no match) — good enough to produce fixtures.
+/// Wraps `payload` in a mozLz4 container using a literal-only LZ4 block, as Browserdoor writes it.
 func mozLz4(literalOnly payload: [UInt8]) -> Data {
-    var out = MozLz4.magic
-    let n = payload.count
-    out += [UInt8(n & 0xFF), UInt8(n >> 8 & 0xFF), UInt8(n >> 16 & 0xFF), UInt8(n >> 24 & 0xFF)]
-    if n < 15 {
-        out.append(UInt8(n << 4))
-    } else {
-        out.append(0xF0)
-        var rest = n - 15
-        while rest >= 255 {
-            out.append(255)
-            rest -= 255
-        }
-        out.append(UInt8(rest))
-    }
-    out += payload
-    return Data(out)
+    MozLz4.compress(Data(payload))
 }
 
 func mozLz4(json: String) -> Data {

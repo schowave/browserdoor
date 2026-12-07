@@ -41,6 +41,36 @@ final class SettingsModel {
         loginItemError = nil
     }
 
+    /// Sets Zen's default route for external links to the most recent space, after asking
+    /// (SPEC 3.1). While Zen runs it only asks to quit Zen: a running Zen would write its own
+    /// copy of the setting back.
+    func turnOffLittleZen() {
+        guard let littleZen = state.littleZen else { return }
+        let zenID = Bundle(url: littleZen.app)?.bundleIdentifier
+        let zenRuns = NSWorkspace.shared.runningApplications.contains { app in
+            app.bundleURL?.standardizedFileURL == littleZen.app.standardizedFileURL
+                || (zenID != nil && app.bundleIdentifier == zenID)
+        }
+        let alert = NSAlert()
+        if zenRuns {
+            alert.messageText = L("Quit Zen First")
+            alert.informativeText = L("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again.")
+            alert.runModal()
+            return
+        }
+        alert.messageText = L("Turn Off Little Zen?")
+        alert.informativeText = L("Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing.")
+        alert.addButton(withTitle: L("Turn Off"))
+        alert.addButton(withTitle: L("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try catalog.turnOffLittleZen(littleZen)
+            reload()
+        } catch {
+            configError = L("Couldn't change Zen's setting: %@", error.localizedDescription)
+        }
+    }
+
     /// The selected row is an app the user added (and can remove with −).
     var selectionIsExtraApp: Bool {
         selection.flatMap(state.extraApp(forTarget:)) != nil
@@ -379,6 +409,17 @@ private struct TargetsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if model.state.littleZen != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text(L("Zen opens links from other apps in Little Zen, so they don't go to the space you pick."))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(L("Turn Off Little Zen…")) { model.turnOffLittleZen() }
+                }
+            }
             Text(L("Drag to reorder. Hidden targets don't appear in the picker. Without a custom key, targets get number keys. Right-click a target for more."))
                 .font(.callout)
                 .foregroundStyle(.secondary)

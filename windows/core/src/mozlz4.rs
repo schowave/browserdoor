@@ -1,4 +1,5 @@
 //! Mozilla's `mozLz4` container (`*.jsonlz4`): magic `mozLz40\0`, uint32 LE size, raw LZ4 block.
+//! Decoding, and a plain encoder.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeError {
@@ -21,6 +22,24 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>, DecodeError> {
         return Err(DecodeError::TooLarge);
     }
     lz4_block(&data[12..], size)
+}
+
+/// `data` as mozLz4 with one LZ4 sequence of literals only: valid LZ4 without compressing, enough
+/// for the small files Browserdoor writes (Zen's routing file, SPEC 3.1).
+pub fn compress(data: &[u8]) -> Vec<u8> {
+    let size = data.len();
+    let mut out = MAGIC.to_vec();
+    out.extend_from_slice(&(size as u32).to_le_bytes());
+    if size < 15 {
+        out.push((size as u8) << 4);
+    } else {
+        out.push(0xF0);
+        let rest = size - 15;
+        out.extend(std::iter::repeat_n(255u8, rest / 255));
+        out.push((rest % 255) as u8);
+    }
+    out.extend_from_slice(data);
+    out
 }
 
 fn lz4_block(src: &[u8], expected: usize) -> Result<Vec<u8>, DecodeError> {
@@ -81,26 +100,6 @@ fn lz4_block(src: &[u8], expected: usize) -> Result<Vec<u8>, DecodeError> {
     Ok(out)
 }
 
-/// A mozLz4 container around a literal-only LZ4 block: valid, uncompressed. For fixtures.
-pub fn wrap_literal(payload: &[u8]) -> Vec<u8> {
-    let n = payload.len();
-    let mut out = MAGIC.to_vec();
-    out.extend_from_slice(&(n as u32).to_le_bytes());
-    if n < 15 {
-        out.push((n as u8) << 4);
-    } else {
-        out.push(0xF0);
-        let mut rest = n - 15;
-        while rest >= 255 {
-            out.push(255);
-            rest -= 255;
-        }
-        out.push(rest as u8);
-    }
-    out.extend_from_slice(payload);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,7 +108,7 @@ mod tests {
     fn literal_round_trip() {
         for n in [0usize, 5, 14, 15, 16, 300, 270, 1000] {
             let payload: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
-            assert_eq!(decompress(&wrap_literal(&payload)).unwrap(), payload, "n={n}");
+            assert_eq!(decompress(&compress(&payload)).unwrap(), payload, "n={n}");
         }
     }
 

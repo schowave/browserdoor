@@ -1,0 +1,36 @@
+{
+  "about": "Little Zen (SPEC 3.1), read by both apps' tests. file: the content of zen-space-routing.jsonlz4 as JSON (written as mozLz4), null for no file, \"corrupt\" for bytes that are no mozLz4. littleZen: whether Zen of that version sends links from other apps to Little Zen. set: the file after Browserdoor turns Little Zen off; null means it refuses and leaves the file alone.",
+  "littleZen": [
+    { "version": "1.25.1b", "file": null, "littleZen": true },
+    { "version": "1.25b", "file": { "routes": [] }, "littleZen": true },
+    { "version": "1.25b", "file": { "routes": [], "defaultRouteExternal": "little-window" }, "littleZen": true },
+    { "version": "1.25b", "file": { "routes": [], "defaultRouteExternal": 7 }, "littleZen": true },
+    { "version": "1.25b", "file": { "routes": [], "defaultRouteExternal": "most-recent-space" }, "littleZen": false },
+    { "version": "1.25b", "file": { "routes": [], "defaultRouteExternal": "{90069f41-c126-4914-a52f-ca6be15b4c10}" }, "littleZen": false },
+    { "version": "1.26", "file": null, "littleZen": true },
+    { "version": "2.0", "file": null, "littleZen": true },
+    { "version": "1.24.3b", "file": null, "littleZen": false },
+    { "version": "1.24.3b", "file": { "routes": [], "defaultRouteExternal": "little-window" }, "littleZen": false },
+    { "version": "", "file": null, "littleZen": false },
+    { "version": "1.25b", "file": "corrupt", "littleZen": false },
+    { "version": "1.25b", "file": ["not", "an", "object"], "littleZen": false }
+  ],
+  "set": [
+    { "file": null, "result": { "defaultRouteExternal": "most-recent-space", "routes": [] } },
+    { "file": { "routes": [] }, "result": { "defaultRouteExternal": "most-recent-space", "routes": [] } },
+    {
+      "file": {
+        "defaultRouteExternal": "little-window",
+        "routes": [{ "id": "r1", "reference": "github.com", "matchType": "contains", "openIn": "{90069f41-c126-4914-a52f-ca6be15b4c10}" }],
+        "future": { "kept": true, "n": 1.5 }
+      },
+      "result": {
+        "defaultRouteExternal": "most-recent-space",
+        "routes": [{ "id": "r1", "reference": "github.com", "matchType": "contains", "openIn": "{90069f41-c126-4914-a52f-ca6be15b4c10}" }],
+        "future": { "kept": true, "n": 1.5 }
+      }
+    },
+    { "file": "corrupt", "result": null },
+    { "file": ["not", "an", "object"], "result": null }
+  ]
+}

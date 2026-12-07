@@ -38,6 +38,8 @@ export interface PickerView {
   defaultRow: number | null;
   copied: boolean;
   configUnreadable: boolean;
+  /** Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1). */
+  littleZen: boolean;
   accent: string;
 }
 
@@ -74,6 +76,8 @@ export interface SettingsView {
   zenProfilePath: string | null;
   configPath: string;
   configUnreadable: boolean;
+  /** Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1). */
+  littleZen: boolean;
   accent: string;
 }
 
@@ -106,6 +110,8 @@ export const settings = {
   addExtraApp: () => invoke<SettingsView>("settings_add_extra_app"),
   removeExtraApp: (exe: string) => invoke<SettingsView>("settings_remove_extra_app", { exe }),
   setZenProfile: (path: string | null) => invoke<SettingsView>("settings_set_zen_profile", { path }),
+  /** Asks, then sets Zen's default route for external links to the most recent space (SPEC 3.1). */
+  turnOffLittleZen: () => invoke<SettingsView>("settings_turn_off_little_zen"),
   pickZenProfile: () => invoke<SettingsView>("settings_pick_zen_profile"),
   revealConfig: () => invoke<void>("settings_reveal_config"),
   makeDefault: () => invoke<void>("settings_make_default"),

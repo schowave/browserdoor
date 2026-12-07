@@ -107,3 +107,15 @@
 "Click to rename" = "Zum Umbenennen klicken";
 "Renamed from “%@”" = "Umbenannt, ursprünglich „%@“";
 "Development builds don't update themselves." = "Entwicklungs-Builds aktualisieren sich nicht selbst.";
+
+/* Little Zen (SPEC 3.1) */
+"Zen opens links from other apps in Little Zen, so they don't go to the space you pick." = "Zen öffnet Links aus anderen Apps in Little Zen, deshalb landen sie nicht im gewählten Space.";
+"Turn Off Little Zen…" = "Little Zen ausschalten…";
+"Quit Zen First" = "Zuerst Zen beenden";
+"Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again." = "Zen hält diese Einstellung, solange es läuft, und würde seine eigene zurückschreiben. Beende Zen und klicke dann noch einmal auf „Little Zen ausschalten…“.";
+"Turn Off Little Zen?" = "Little Zen ausschalten?";
+"Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing." = "Zen öffnet Links aus anderen Apps in Little Zen, einem kleinen Fenster, das den in Browserdoor gewählten Space ignoriert. Browserdoor stellt in Zen „Default route for external links“ auf „Most recent space“; deine Routen in Zen bleiben, wie sie sind. Zurückstellen kannst du das in Zen unter Library → Routing.";
+"Turn Off" = "Ausschalten";
+"Couldn't change Zen's setting: %@" = "Zens Einstellung konnte nicht geändert werden: %@";
+"Zen opens links in Little Zen, not in the space you pick. Fix in Settings…" = "Zen öffnet Links in Little Zen, nicht im gewählten Space. In den Einstellungen beheben…";
+"Cancel" = "Abbrechen";

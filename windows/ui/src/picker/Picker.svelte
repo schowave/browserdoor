@@ -62,6 +62,12 @@
     {#if view.configUnreadable}
       <p class="notice">{t("The configuration file can't be read; defaults are in use.")}</p>
     {/if}
+    {#if view.littleZen}
+      <!-- Opens the settings on the Targets tab, which can turn Little Zen off (SPEC 3.1). -->
+      <button class="notice link" onclick={() => send({ type: "settingsButton" })}>
+        {t("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…")}
+      </button>
+    {/if}
 
     {#if view.entries.length === 0}
       <div class="empty">
@@ -140,6 +146,17 @@
     border-radius: 4px;
     background: rgb(252 225 0 / 0.18);
     font-size: 12px;
+  }
+
+  button.notice {
+    display: block;
+    width: calc(100% - 20px);
+    border: none;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
   }
 
   ul {
