@@ -28,10 +28,20 @@ final class PickerPanel: NSPanel {
 final class PickerController: NSObject, NSWindowDelegate {
     private let model = PickerModel()
     private var panel: PickerPanel?
+    /// Links that domain rules send to one target, waiting `batchWindow` for more (`hold`).
+    private var held: (links: [URL], opening: Task<Void, Never>)?
+
+    /// How long a direct open waits for links that follow (SPEC 4.1).
+    private static let batchWindow: Duration = .milliseconds(300)
 
     /// Whether the picker is open, waiting for the user to choose.
     var isShowing: Bool {
         panel?.isVisible == true
+    }
+
+    /// Whether quitting now would lose links: the picker is open, or links wait to open directly.
+    var isBusy: Bool {
+        isShowing || held != nil
     }
 
     /// Resolves all icons once so slow work (extracting Zen's icons) starts before the first link.
@@ -51,23 +61,43 @@ final class PickerController: NSObject, NSWindowDelegate {
             return
         }
 
+        // Links waiting to open directly join these, ahead of them: the rules decide for all.
+        var links = urls
+        if let held {
+            held.opening.cancel()
+            self.held = nil
+            links = held.links + urls
+        }
         let catalog = TargetCatalog(environment: SystemEnvironment()).load()
-        if let target = catalog.directTarget(for: urls) {
-            // As after a choice in the picker (`close`): Browserdoor doesn't stay active without a window.
-            if NSApp.isActive {
-                NSApp.hide(nil)
-            }
-            Links.opener.open(urls, in: target)
+        if let target = catalog.directTarget(for: links) {
+            hold(links, for: target)
             return
         }
 
-        model.session = PickerSession(links: urls, catalog: catalog, pointer: NSEvent.mouseLocation)
+        model.session = PickerSession(links: links, catalog: catalog, pointer: NSEvent.mouseLocation)
 
         let panel = panel ?? makePanel()
         self.panel = panel
         resize(panel)
         position(panel)
         panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Opens `links` in `target` once no more links have come for `batchWindow`. Links sent
+    /// together arrive one at a time, and a picker shown for the next one would close as soon as
+    /// the browser takes the focus, losing its links.
+    private func hold(_ links: [URL], for target: Target) {
+        let opening = Task { [weak self] in
+            try? await Task.sleep(for: Self.batchWindow)
+            guard !Task.isCancelled, let self else { return }
+            held = nil
+            // As after a choice in the picker (`close`): Browserdoor doesn't stay active without a window.
+            if NSApp.isActive {
+                NSApp.hide(nil)
+            }
+            Links.opener.open(links, in: target)
+        }
+        held = (links, opening)
     }
 
     /// Feeds input to the session and performs the resulting effects. False: not the picker's.

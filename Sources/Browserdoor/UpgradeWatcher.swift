@@ -14,8 +14,8 @@ final class UpgradeWatcher {
     /// How long to wait before trying again while the user is busy.
     private static let busyDelay: TimeInterval = 10
 
-    /// True while restarting would lose what the user is doing (an open picker or settings).
-    /// A modal dialog counts as busy, too.
+    /// True while restarting would lose what the user is doing (an open picker or settings) or
+    /// links about to open. A modal dialog counts as busy, too.
     var isBusy: () -> Bool = { false }
 
     private var source: DispatchSourceFileSystemObject?
