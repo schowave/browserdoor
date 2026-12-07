@@ -80,7 +80,10 @@ impl TargetCatalog<'_> {
             .map_err(|_| format!("{} can't be read", zen_routing::FILE_NAME))?;
         let tmp = path.with_extension("jsonlz4.tmp");
         std::fs::write(&tmp, written).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, &path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
     }
 
     /// Writes the edits. Re-discovers when an edit changes what can be discovered (extra apps,

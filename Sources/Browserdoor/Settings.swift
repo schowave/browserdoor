@@ -45,6 +45,8 @@ final class SettingsModel {
     /// (SPEC 3.1). While Zen runs it only asks to quit Zen: a running Zen would write its own
     /// copy of the setting back.
     func turnOffLittleZen() {
+        // Decide on a fresh look at Zen's routing file, not on the state the window last showed.
+        reload()
         guard let littleZen = state.littleZen else { return }
         let zenID = Bundle(url: littleZen.app)?.bundleIdentifier
         let zenRuns = NSWorkspace.shared.runningApplications.contains { app in

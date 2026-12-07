@@ -12,9 +12,14 @@ public enum ZenRouting {
     static let littleWindow = "little-window"
     static let mostRecentSpace = "most-recent-space"
 
-    public enum WriteError: Error, Equatable {
+    public enum WriteError: LocalizedError, Equatable {
         /// The file is there but isn't a mozLz4 JSON object; Browserdoor leaves it alone.
         case unreadable
+
+        /// As on Windows, for the settings' error line.
+        public var errorDescription: String? {
+            "\(ZenRouting.fileName) can't be read"
+        }
     }
 
     /// Whether Zen `version` sends links from other apps to Little Zen, given its routing file
@@ -36,7 +41,7 @@ public enum ZenRouting {
         if object["routes"] == nil {
             object["routes"] = [Any]()
         }
-        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
+        guard let json = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]) else {
             throw .unreadable
         }
         return MozLz4.compress(json)
