@@ -44,18 +44,34 @@ for _ in $(seq 60); do
 done
 [ -n "$run" ] || fail "no release run for $tag showed up; run this again once it has"
 
-if ! gh run watch "$run" --exit-status; then
-  # A bottle may fail while the release and the tap update still go out (the tap job runs
-  # unless the release job failed). Then only the missing bottles are worth a warning.
+attempt() { gh run view "$run" --json attempt --jq .attempt; }
+# The DMG (with the Sparkle update) and the tap must go out; a missing bottle only means users of
+# that system build from source. GitHub sometimes has no macOS runner free: retry.yml then starts
+# the jobs again, up to attempt 3, and this waits for it rather than calling the release done.
+while ! gh run watch "$run" --exit-status; do
   jobs="$(gh run view "$run" --json jobs --jq '.jobs[] | "\(.name)\t\(.conclusion)"')"
-  for job in release tap latest; do
-    printf '%s\n' "$jobs" | grep -qx "$job	success" || fail "release workflow failed: gh run view $run --log-failed"
-  done
   if printf '%s\n' "$jobs" | grep -qx "verify	failure"; then
     fail "the published DMG failed its check (mise run check-release $tag): gh run view $run --log-failed"
   fi
+  missing=""
+  for job in release dmg tap latest; do
+    printf '%s\n' "$jobs" | grep -qx "$job	success" || missing="$missing $job"
+  done
+  printf '%s\n' "$jobs" | grep -qx "verify	cancelled" && missing="$missing verify"
+  [ -n "$missing" ] || break
+  n="$(attempt)"
+  [ "$n" -lt 3 ] || fail "$missing did not run through in $n attempts: gh run rerun $run --failed, then run this again"
+  echo "release:$missing did not run through in attempt $n; waiting for retry.yml to start it again…"
+  for _ in $(seq 60); do
+    [ "$(attempt)" -gt "$n" ] && break
+    sleep 5
+  done
+  [ "$(attempt)" -gt "$n" ] || fail "$missing failed, and not for want of a runner: gh run view $run --log-failed"
+done
+bad="$(gh run view "$run" --json jobs --jq '.jobs[] | select(.conclusion != "success" and .name != "verify") | "\(.name)\t\(.conclusion)"')"
+if [ -n "$bad" ]; then
   echo "release: warning: some bottles failed, users of those systems build from source:" >&2
-  printf '%s\n' "$jobs" | grep -v '	success$' >&2
+  printf '%s\n' "$bad" >&2
 fi
 
 body="$(gh release view "$tag" --json body --jq .body)"
