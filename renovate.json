@@ -1,12 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Weekly updates, all patch/minor in one PR (mise lint/format tools in their own), auto-merged on green CI after a 7-day cooldown. Majors come in their own PRs and auto-merge on green CI as well. A merge that changes the app triggers a patch release (auto-release.yml).",
+  "description": "Weekly updates, all patch/minor in one PR (mise lint/format tools in their own), auto-merged on green CI after a 7-day cooldown. Majors of GitHub Actions auto-merge on green CI too; other majors (npm, Cargo, mise tools) wait on the Dependency Dashboard until ticked, and are then merged by hand, since a major can need a change to the toolchain (TypeScript 7 did). A merge that changes the app triggers a patch release (auto-release.yml).",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Berlin",
-  "schedule": ["before 6am on monday"],
+  "schedule": [
+    "before 6am on monday"
+  ],
   "dependencyDashboard": {
     "enabled": true
   },
@@ -20,19 +22,54 @@
   "packageRules": [
     {
       "description": "All patch/minor/pin/digest updates in one PR",
-      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
       "groupName": "non-major dependencies"
     },
     {
       "description": "mise tools (lint/format) in their own PR, so a new lint rule can't block the actions",
-      "matchManagers": ["mise"],
+      "matchManagers": [
+        "mise"
+      ],
       "groupName": "mise tools",
       "groupSlug": "mise-tools"
     },
     {
-      "description": "Majors in their own PRs, auto-merged on green CI like the rest",
-      "matchUpdateTypes": ["major"],
+      "description": "Majors of GitHub Actions in their own PRs, auto-merged on green CI",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "matchManagers": [
+        "github-actions"
+      ],
       "automerge": true
+    },
+    {
+      "description": "Other majors only when ticked on the Dependency Dashboard, and merged by hand",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "matchManagers": [
+        "npm",
+        "cargo",
+        "mise"
+      ],
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "typescript stays at 6: svelte-check needs its JS API, which TypeScript 7 dropped; the type check runs on TypeScript 7 through @typescript/native and --tsgo",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<7"
     }
   ]
 }
