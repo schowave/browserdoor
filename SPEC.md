@@ -389,7 +389,7 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 
 - `ci.yml`, job `windows` (Windows, x64): `windows-check`, then `windows-smoke` on the release build: `--list-targets` must find Microsoft Edge; a resident instance starts; a second launch with a link hands it over and exits within 10 s, leaving one process; the registration and the login item exist; `--quit` ends it; `--unregister` removes the registration. A screenshot and the log are kept as an artifact.
 - `ci.yml`, job `parity`: `check-parity` fails if the domain changed on one side only (`Sources/BrowserdoorCore` or `windows/core/src`) without a `Parity: …` line in a commit message saying why.
-- `zen-contract.yml`: weekly and when a Zen parser or the contract changes; on macOS, Windows x64 and Windows ARM against the newest Zen (see 12).
+- `zen-contract.yml`: weekly and when a Zen parser or the contract changes; on macOS, Windows x64 and Windows ARM against the newest Zen, and on macOS and Windows x64 against Zen Twilight, whose changes reach the release weeks later (see 12). A weekly run that fails opens an issue labelled `zen-contract`, or comments on the open one.
 - `release-windows.yml`, on a `windows-v*` tag (`mise run release-windows windows-vX.Y.Z` checks `windows/CHANGELOG.md`, tags and waits): builds and smoke-tests x64 and arm64 on Windows runners, creates the release `windows-vX.Y.Z` with both zips and their SHA-256 and the version's section of `windows/CHANGELOG.md`, **never as latest** (the macOS update checks follow `releases/latest`), then pushes the rendered manifest to `schowave/scoop-bucket` (secret `TAP_GITHUB_TOKEN`, which needs contents:write there too). Safe to rerun.
 
 ## 12. Tests
