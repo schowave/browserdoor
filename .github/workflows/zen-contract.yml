@@ -18,14 +18,14 @@ on:
     branches: [main]
     paths:
       - contract/**
-      - fixtures/**
+      - fixtures/zen/**
       - windows/core/src/families.rs
       - Sources/BrowserdoorCore/Zen*.swift
       - .github/workflows/zen-contract.yml
   pull_request:
     paths:
       - contract/**
-      - fixtures/**
+      - fixtures/zen/**
       - windows/core/src/families.rs
       - Sources/BrowserdoorCore/Zen*.swift
       - .github/workflows/zen-contract.yml
