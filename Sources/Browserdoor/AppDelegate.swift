@@ -36,9 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    /// Links waiting to open directly open before Browserdoor quits (SPEC 4.1).
-    func applicationWillTerminate(_: Notification) {
-        picker.flush()
+    /// Links waiting to open directly open before Browserdoor quits (SPEC 4.1). `NSWorkspace.open`
+    /// hands them to LaunchServices without waiting, so the quit waits a second for it.
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        guard picker.flush() else { return .terminateNow }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     /// Both URL clicks (http/https) and opened files (.html, .webloc) arrive here.

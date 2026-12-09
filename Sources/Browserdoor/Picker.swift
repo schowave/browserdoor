@@ -94,10 +94,11 @@ final class PickerController: NSObject, NSWindowDelegate {
     }
 
     /// Browserdoor quits: links waiting for `hold` open now instead of being lost.
-    func flush() {
-        if let held = direct.flush() {
-            Links.opener.open(held.links, in: held.target)
-        }
+    /// - Returns: whether links were opened, so quitting can give LaunchServices a moment.
+    func flush() -> Bool {
+        guard let held = direct.flush() else { return false }
+        Links.opener.open(held.links, in: held.target)
+        return true
     }
 
     /// Feeds input to the session and performs the resulting effects. False: not the picker's.
