@@ -70,6 +70,8 @@ export interface DomainRuleView {
   target: string;
   /** Null if the target isn't discovered right now. */
   targetName: string | null;
+  /** False for a key written by hand that is no host: it can only be removed. */
+  isHost: boolean;
 }
 
 export interface SettingsView {

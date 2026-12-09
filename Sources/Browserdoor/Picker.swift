@@ -28,12 +28,8 @@ final class PickerPanel: NSPanel {
 final class PickerController: NSObject, NSWindowDelegate {
     private let model = PickerModel()
     private var panel: PickerPanel?
-    /// Links that domain rules send to one target, waiting `batchWindow` for more (`hold`), and
-    /// the catalog they were matched against, so links that follow don't discover again.
-    private var held: (links: [URL], catalog: CatalogState, opening: Task<Void, Never>)?
-
-    /// How long a direct open waits for links that follow (SPEC 4.1).
-    private static let batchWindow: Duration = .milliseconds(300)
+    /// Links that domain rules send to one target, waiting for more (`hold`).
+    private var direct = DirectOpen()
 
     /// Whether the picker is open, waiting for the user to choose.
     var isShowing: Bool {
@@ -42,7 +38,7 @@ final class PickerController: NSObject, NSWindowDelegate {
 
     /// Whether quitting now would lose links: the picker is open, or links wait to open directly.
     var isBusy: Bool {
-        isShowing || held != nil
+        isShowing || direct.held != nil
     }
 
     /// Resolves all icons once so slow work (extracting Zen's icons) starts before the first link.
@@ -62,19 +58,15 @@ final class PickerController: NSObject, NSWindowDelegate {
             return
         }
 
-        // Links waiting to open directly join these, ahead of them: the rules decide for all.
-        var links = urls
-        var heldCatalog: CatalogState?
-        if let held {
-            held.opening.cancel()
-            self.held = nil
-            links = held.links + urls
-            heldCatalog = held.catalog
-        }
-        let catalog = heldCatalog ?? TargetCatalog(environment: SystemEnvironment()).load()
-        if let target = catalog.directTarget(for: links) {
-            hold(links, for: target, catalog: catalog)
+        // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
+        // that join held ones are matched against the catalog those were.
+        let links: [URL], catalog: CatalogState
+        switch direct.arrive(urls, discover: { TargetCatalog(environment: SystemEnvironment()).load() }) {
+        case let .hold(number):
+            hold(number)
             return
+        case let .picker(pickerLinks, pickerCatalog):
+            (links, catalog) = (pickerLinks, pickerCatalog)
         }
 
         model.session = PickerSession(links: links, catalog: catalog, pointer: NSEvent.mouseLocation)
@@ -86,21 +78,26 @@ final class PickerController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    /// Opens `links` in `target` once no more links have come for `batchWindow`. Links sent
-    /// together arrive one at a time, and a picker shown for the next one would close as soon as
-    /// the browser takes the focus, losing its links.
-    private func hold(_ links: [URL], for target: Target, catalog: CatalogState) {
-        let opening = Task { [weak self] in
-            try? await Task.sleep(for: Self.batchWindow)
-            guard !Task.isCancelled, let self else { return }
-            held = nil
+    /// Opens the held links in their target once no more links have come for `DirectOpen.window`.
+    /// Links sent together arrive one at a time, and a picker shown for the next one would close as
+    /// soon as the browser takes the focus, losing its links.
+    private func hold(_ number: UInt64) {
+        Task { [weak self] in
+            try? await Task.sleep(for: DirectOpen.window)
+            guard let self, let held = direct.expire(number) else { return }
             // As after a choice in the picker (`close`): Browserdoor doesn't stay active without a window.
             if NSApp.isActive {
                 NSApp.hide(nil)
             }
-            Links.opener.open(links, in: target)
+            Links.opener.open(held.links, in: held.target)
         }
-        held = (links, catalog, opening)
+    }
+
+    /// Browserdoor quits: links waiting for `hold` open now instead of being lost.
+    func flush() {
+        if let held = direct.flush() {
+            Links.opener.open(held.links, in: held.target)
+        }
     }
 
     /// Feeds input to the session and performs the resulting effects. False: not the picker's.

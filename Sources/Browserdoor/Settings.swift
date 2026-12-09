@@ -752,25 +752,37 @@ private struct DomainRuleView: View {
                 .truncationMode(.middle)
                 .help(rule.host)
             Spacer(minLength: 8)
-            Picker(L("Target for %@", rule.host), selection: Binding(
-                get: { rule.targetID },
-                // A key written by hand is saved normalized now; the selection follows it.
-                set: { id in model.setDomainRule(rule.host, target: id) }
-            )) {
-                if rule.targetName == nil {
-                    Text(L("Not found")).tag(rule.targetID)
-                }
-                ForEach(model.state.rows) { row in
-                    Text(row.displayName).tag(row.id)
-                }
+            if rule.isHost {
+                targetMenu
+            } else {
+                // A key written by hand that is no host matches no link; it can only be removed.
+                Text(L("Not a host name"))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 200, alignment: .leading)
+                    .help(L("This rule matches no link. Remove it and add the host again."))
             }
-            .labelsHidden()
-            .frame(width: 200)
         }
         .padding(.vertical, 2)
         .contextMenu {
             Button(L("Remove")) { model.removeDomainRule(rule.host) }
         }
+    }
+
+    private var targetMenu: some View {
+        Picker(L("Target for %@", rule.host), selection: Binding(
+            get: { rule.targetID },
+            // A key written by hand is saved normalized now; the selection follows it.
+            set: { id in model.setDomainRule(rule.host, target: id) }
+        )) {
+            if rule.targetName == nil {
+                Text(L("Not found")).tag(rule.targetID)
+            }
+            ForEach(model.state.rows) { row in
+                Text(row.displayName).tag(row.id)
+            }
+        }
+        .labelsHidden()
+        .frame(width: 200)
     }
 }
 

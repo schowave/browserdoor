@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use browserdoor_core::{
-    BrowserEnvironment, CatalogState, Config, DomainRuleRow, ExeInfo, LittleZen, PickerSession, RegisteredApp,
-    TargetCatalog, TargetKind, mozlz4, zen_routing,
+    BrowserEnvironment, CatalogState, Config, DirectOpen, DomainRuleRow, ExeInfo, LittleZen, PickerSession,
+    RegisteredApp, TargetCatalog, TargetKind, direct_open::Decision, mozlz4, zen_routing,
 };
 
 const LOCAL: &str = r"C:\Users\anna\AppData\Local";
@@ -341,7 +341,12 @@ fn a_rule_for_a_target_that_is_gone_shows_the_picker_and_is_kept() {
     assert_eq!(direct(&state, &["https://vpn.example.com/"]), None);
     assert_eq!(
         state.domain_rule_rows(),
-        [DomainRuleRow { host: "vpn.example.com".into(), target_id: "zen:{gone}".into(), target_name: None }]
+        [DomainRuleRow {
+            host: "vpn.example.com".into(),
+            target_id: "zen:{gone}".into(),
+            target_name: None,
+            is_host: true
+        }]
     );
     catalog.save(&state).unwrap();
     assert_eq!(Config::load(&path).unwrap().domain_rules, Some(rules));
@@ -362,11 +367,27 @@ fn a_hand_written_key_matches_and_is_saved_as_written() {
         [DomainRuleRow {
             host: "VPN.Example.com.".into(),
             target_id: "zen:{h}".into(),
-            target_name: Some("Zuhause".into())
+            target_name: Some("Zuhause".into()),
+            is_host: true
         }]
     );
     catalog.save(&state).unwrap();
     assert_eq!(Config::load(&path).unwrap().domain_rules.unwrap()["VPN.Example.com."], "zen:{h}");
+}
+
+#[test]
+fn a_hand_written_key_that_is_no_host_matches_nothing_and_can_only_be_removed() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"domainRules": {"*.example.com": "zen:{h}"}}"#).unwrap();
+    let mut state = TargetCatalog { environment: &env, config_path: path }.load();
+    assert_eq!(direct(&state, &["https://vpn.example.com/"]), None);
+    assert!(!state.domain_rule_rows()[0].is_host);
+    assert_eq!(state.set_domain_rule("*.example.com", "zen:{w}"), None);
+    assert_eq!(state.domain_rules["*.example.com"], "zen:{h}");
+    state.remove_domain_rule("*.example.com");
+    assert!(state.domain_rules.is_empty());
 }
 
 #[test]
@@ -427,4 +448,79 @@ fn domain_rules_that_map_to_no_target_ids_make_the_config_unreadable() {
     let state = catalog_in(&env, &dir);
     assert!(state.config_is_unreadable);
     assert_eq!(direct(&state, &["https://a.com/"]), None);
+}
+
+/// A catalog with rules to two spaces, for the direct-open tests.
+fn ruled_catalog(env: &FakeWindows, dir: &tempfile::TempDir) -> CatalogState {
+    let mut state = catalog_in(env, dir);
+    state.set_domain_rule("vpn.example.com", "zen:{w}");
+    state.set_domain_rule("mail.example.com", "zen:{w}");
+    state.set_domain_rule("wiki.example.com", "zen:{h}");
+    state
+}
+
+fn hold_number(decision: Decision) -> u64 {
+    match decision {
+        Decision::Hold { number } => number,
+        Decision::Picker { links, .. } => panic!("expected a hold, got the picker for {links:?}"),
+    }
+}
+
+#[test]
+fn a_direct_open_holds_its_links_until_the_window_ends() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut open = DirectOpen::default();
+    let number = hold_number(open.arrive(links(&["https://vpn.example.com/"]), || ruled_catalog(&env, &dir)));
+    assert!(open.held().is_some());
+    let held = open.expire(number).expect("held links open");
+    assert_eq!(held.links, links(&["https://vpn.example.com/"]));
+    assert_eq!(held.target.id, "zen:{w}");
+    assert!(open.held().is_none());
+    assert!(open.expire(number).is_none(), "a hold opens once");
+}
+
+#[test]
+fn links_that_follow_join_the_held_ones_and_reuse_their_catalog() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut open = DirectOpen::default();
+    let first = hold_number(open.arrive(links(&["https://vpn.example.com/"]), || ruled_catalog(&env, &dir)));
+    let second =
+        hold_number(open.arrive(links(&["https://mail.example.com/"]), || panic!("held links keep their catalog")));
+    assert!(open.expire(first).is_none(), "the first timer is stale once links joined");
+    let held = open.expire(second).expect("the joined batch opens");
+    assert_eq!(held.links, links(&["https://vpn.example.com/", "https://mail.example.com/"]));
+}
+
+#[test]
+fn a_link_that_follows_to_elsewhere_shows_the_picker_with_every_link() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    for other in ["https://wiki.example.com/", "https://example.org/"] {
+        let mut open = DirectOpen::default();
+        let first = hold_number(open.arrive(links(&["https://vpn.example.com/"]), || ruled_catalog(&env, &dir)));
+        match open.arrive(links(&[other]), || panic!("held links keep their catalog")) {
+            Decision::Picker { links: shown, .. } => assert_eq!(shown, links(&["https://vpn.example.com/", other])),
+            Decision::Hold { .. } => panic!("{other} goes elsewhere"),
+        }
+        assert!(open.held().is_none());
+        assert!(open.expire(first).is_none(), "the picker has the links now");
+    }
+}
+
+#[test]
+fn links_without_rules_show_the_picker_and_quitting_flushes_held_ones() {
+    let env = windows();
+    let dir = tempfile::tempdir().unwrap();
+    let mut open = DirectOpen::default();
+    match open.arrive(links(&["https://example.org/"]), || ruled_catalog(&env, &dir)) {
+        Decision::Picker { links: shown, .. } => assert_eq!(shown, links(&["https://example.org/"])),
+        Decision::Hold { .. } => panic!("no rule covers example.org"),
+    }
+    assert!(open.flush().is_none());
+    hold_number(open.arrive(links(&["https://vpn.example.com/"]), || ruled_catalog(&env, &dir)));
+    let flushed = open.flush().expect("quitting opens held links");
+    assert_eq!(flushed.target.id, "zen:{w}");
+    assert!(open.held().is_none());
 }

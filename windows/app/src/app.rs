@@ -119,11 +119,12 @@ fn run(server: ipc::Server, first: Launch) {
         })
         .build(tauri::generate_context!());
     match result {
-        Ok(app) => app.run(|_, event| {
+        Ok(app) => app.run(|app, event| match event {
             // The resident instance stays when its windows close.
-            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
-                api.prevent_exit();
-            }
+            tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            // Quit, update or uninstall: links waiting to open directly open first (SPEC 4.1).
+            tauri::RunEvent::Exit => picker::flush(app),
+            _ => {}
         }),
         Err(e) => system::fatal(&format!("Browserdoor could not start: {e}")),
     }

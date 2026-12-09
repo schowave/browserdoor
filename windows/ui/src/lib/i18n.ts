@@ -71,6 +71,9 @@ const de: Record<string, string> = {
   "Add": "Hinzufügen",
   "Remove {domain}": "{domain} entfernen",
   "Not found": "Nicht gefunden",
+  "Not a host name": "Kein Hostname",
+  "This rule matches no link. Remove it and add the host again.":
+    "Diese Regel passt zu keinem Link. Entferne sie und füge den Host neu hinzu.",
   "“{input}” isn't a host name. Enter one like vpn.example.com, without * or an IP address.":
     "„{input}“ ist kein Hostname. Gib einen wie vpn.example.com ein, ohne * und ohne IP-Adresse.",
 };

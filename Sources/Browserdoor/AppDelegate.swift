@@ -36,6 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Links waiting to open directly open before Browserdoor quits (SPEC 4.1).
+    func applicationWillTerminate(_: Notification) {
+        picker.flush()
+    }
+
     /// Both URL clicks (http/https) and opened files (.html, .webloc) arrive here.
     func application(_: NSApplication, open urls: [URL]) {
         let links = Links.opener.links(from: urls)
