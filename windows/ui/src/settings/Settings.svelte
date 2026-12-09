@@ -378,18 +378,26 @@
           {#each view.domainRules as rule (rule.domain)}
             <div role="listitem" class="rule">
               <span class="name" title={rule.domain}>{rule.domain}</span>
-              <select
-                aria-label={t("Target for {domain}", { domain: rule.domain })}
-                value={rule.target}
-                onchange={(e) => setRuleTarget(e.currentTarget, rule.domain, rule.target)}
-              >
-                {#if rule.targetName === null}
-                  <option value={rule.target}>{t("Not found")}</option>
-                {/if}
-                {#each view.rows as row (row.id)}
-                  <option value={row.id}>{row.displayName}</option>
-                {/each}
-              </select>
+              {#if !rule.isHost}
+                <!-- A key written by hand that is no host matches no link; it can only be removed. -->
+                <span
+                  class="secondary not-host"
+                  title={t("This rule matches no link. Remove it and add the host again.")}>{t("Not a host name")}</span
+                >
+              {:else}
+                <select
+                  aria-label={t("Target for {domain}", { domain: rule.domain })}
+                  value={rule.target}
+                  onchange={(e) => setRuleTarget(e.currentTarget, rule.domain, rule.target)}
+                >
+                  {#if rule.targetName === null}
+                    <option value={rule.target}>{t("Not found")}</option>
+                  {/if}
+                  {#each view.rows as row (row.id)}
+                    <option value={row.id}>{row.displayName}</option>
+                  {/each}
+                </select>
+              {/if}
               <button
                 class="subtle remove"
                 title={t("Remove")}
@@ -750,6 +758,11 @@
 
   .empty {
     padding: 10px 6px;
+  }
+
+  .not-host {
+    width: 200px;
+    flex: none;
   }
 
   select {

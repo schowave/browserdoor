@@ -8,6 +8,7 @@
 pub mod badge;
 pub mod catalog;
 pub mod config;
+pub mod direct_open;
 pub mod discovery;
 pub mod domain_rules;
 pub mod families;
@@ -28,6 +29,7 @@ pub mod zen_routing;
 
 pub use catalog::{CatalogState, DomainRuleRow, PickerEntry, TargetCatalog, TargetSetting};
 pub use config::Config;
+pub use direct_open::DirectOpen;
 pub use discovery::{BrowserEnvironment, Discovery, ExeInfo, RegisteredApp};
 pub use opener::{LaunchPort, LinkOpener};
 pub use picker::{PickerEffect, PickerInput, PickerSession};

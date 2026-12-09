@@ -190,7 +190,8 @@ public struct CatalogState {
     /// The domain rules for the settings, sorted by host as written.
     public var domainRuleRows: [DomainRuleRow] {
         domainRules.map { host, id in
-            DomainRuleRow(host: host, targetID: id, targetName: rows.first { $0.id == id }?.displayName)
+            DomainRuleRow(host: host, targetID: id, targetName: rows.first { $0.id == id }?.displayName,
+                          isHost: DomainRules.normalize(host) != nil)
         }
         .sorted { DomainRules.precedes($0.host, $1.host) }
     }
@@ -304,6 +305,9 @@ public struct DomainRuleRow: Equatable, Sendable, Identifiable {
     public var targetID: String
     /// The target's name as the picker shows it; nil if the target isn't discovered right now.
     public var targetName: String?
+    /// False for a key written by hand that is no host (`*.example.com`): it matches no link,
+    /// and the settings can only remove it.
+    public var isHost: Bool
 
     public var id: String {
         host

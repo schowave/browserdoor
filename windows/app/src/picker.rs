@@ -1,10 +1,9 @@
 //! The picker window (SPEC 4, Windows): created hidden at startup so it appears without a
 //! WebView2 cold start, shown at the mouse for every link, hidden again after a choice.
 
-use std::time::Duration;
-
+use browserdoor_core::direct_open::{self, Decision, Held};
 use browserdoor_core::picker::PickerInput;
-use browserdoor_core::{CatalogState, LinkOpener, PickerEffect, PickerSession, Target, TargetCatalog, placement};
+use browserdoor_core::{DirectOpen, LinkOpener, PickerEffect, PickerSession, TargetCatalog, placement};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
@@ -16,26 +15,14 @@ use crate::{prefs, settings, system};
 
 pub const LABEL: &str = "picker";
 const WIDTH: f64 = 380.0;
-/// How long a direct open waits for links that follow (SPEC 4.1).
-const BATCH_WINDOW: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct PickerState {
     pub session: Option<PickerSession>,
     /// The mouse position the picker opened at, and the monitor's work area and scale.
     anchor: Option<((i32, i32), placement::Rect, f64)>,
-    /// Links that domain rules send to one target, waiting `BATCH_WINDOW` for more (`hold`).
-    held: Option<Held>,
-    /// Counts holds, so a timer opens only the links it was started for.
-    holds: u64,
-}
-
-struct Held {
-    number: u64,
-    links: Vec<String>,
-    target: Target,
-    /// The catalog the links were matched against, so links that follow don't discover again.
-    catalog: CatalogState,
+    /// Links that domain rules send to one target, waiting for more (`hold`).
+    direct: DirectOpen,
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
@@ -89,28 +76,20 @@ pub fn present(app: &AppHandle, links: Vec<String>) {
             let _ = window.set_focus();
             return;
         }
-        // Links waiting to open directly join these, ahead of them: the rules decide for all.
-        let (links, held_catalog) = match picker.held.take() {
-            Some(mut held) => {
-                held.links.extend(links);
-                (held.links, Some(held.catalog))
-            }
-            None => (links, None),
-        };
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
-        let catalog = held_catalog.unwrap_or_else(|| {
+        let decision = picker.direct.arrive(links, || {
             let env = system::WinEnv::new();
             TargetCatalog { environment: &env, config_path: prefs::config_path() }.load()
         });
-        if let Some(target) = catalog.direct_target(&links).cloned() {
-            picker.holds += 1;
-            let number = picker.holds;
-            picker.held = Some(Held { number, links, target, catalog });
-            drop(picker);
-            hold(app.clone(), number);
-            return;
-        }
+        let (links, catalog) = match decision {
+            Decision::Picker { links, catalog } => (links, catalog),
+            Decision::Hold { number } => {
+                drop(picker);
+                hold(app.clone(), number);
+                return;
+            }
+        };
         let session = PickerSession::from_catalog(links, &catalog);
         let view = views::picker(&state, &session);
         let anchor = system::mouse_and_work_area();
@@ -129,22 +108,30 @@ pub fn present(app: &AppHandle, links: Vec<String>) {
     }
 }
 
-/// Opens the held links in their target once no more links have come for `BATCH_WINDOW`. Links
-/// sent together arrive one at a time, and a picker shown for the next one would close as soon as
-/// the browser takes the focus, losing its links.
+/// Opens the held links in their target once no more links have come for `direct_open::WINDOW`.
+/// Links sent together arrive one at a time, and a picker shown for the next one would close as
+/// soon as the browser takes the focus, losing its links.
 fn hold(app: AppHandle, number: u64) {
     std::thread::spawn(move || {
-        std::thread::sleep(BATCH_WINDOW);
+        std::thread::sleep(direct_open::WINDOW);
         let state = app.state::<AppState>();
-        let held = match state.picker.lock() {
-            Ok(mut picker) => picker.held.take_if(|held| held.number == number),
-            Err(_) => None,
-        };
-        if let Some(held) = held {
-            // As a choice in the picker would, with the window left alone; no lock while launching.
-            LinkOpener { port: &system::WinLaunch }.open(&held.links, &held.target);
-        }
+        let held = state.picker.lock().unwrap_or_else(|e| e.into_inner()).direct.expire(number);
+        open_held(held);
     });
+}
+
+/// Browserdoor quits: links waiting for `hold` open now instead of being lost.
+pub fn flush(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let held = state.picker.lock().unwrap_or_else(|e| e.into_inner()).direct.flush();
+    open_held(held);
+}
+
+/// As a choice in the picker would, with the window left alone; called without the lock held.
+fn open_held(held: Option<Held>) {
+    if let Some(held) = held {
+        LinkOpener { port: &system::WinLaunch }.open(&held.links, &held.target);
+    }
 }
 
 /// Logical height of the picker for its rows; the page reports its real height afterwards.

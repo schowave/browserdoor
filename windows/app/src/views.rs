@@ -134,6 +134,8 @@ pub struct DomainRuleView {
     target: String,
     /// The target's name; None if it isn't discovered right now.
     target_name: Option<String>,
+    /// False for a key written by hand that is no host: it can only be removed.
+    is_host: bool,
 }
 
 #[derive(Serialize)]
@@ -194,7 +196,12 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
         domain_rules: catalog
             .domain_rule_rows()
             .into_iter()
-            .map(|r| DomainRuleView { domain: r.host, target: r.target_id, target_name: r.target_name })
+            .map(|r| DomainRuleView {
+                domain: r.host,
+                target: r.target_id,
+                target_name: r.target_name,
+                is_host: r.is_host,
+            })
             .collect(),
         zen_profile_path: catalog.zen_profile_path.clone(),
         config_path: prefs::config_path().display().to_string(),

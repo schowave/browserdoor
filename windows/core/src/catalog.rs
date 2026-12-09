@@ -59,6 +59,9 @@ pub struct DomainRuleRow {
     pub target_id: String,
     /// The target's name as the picker shows it; None if the target isn't discovered right now.
     pub target_name: Option<String>,
+    /// False for a key written by hand that is no host (`*.example.com`): it matches no link,
+    /// and the settings can only remove it.
+    pub is_host: bool,
 }
 
 pub struct TargetCatalog<'a> {
@@ -282,6 +285,7 @@ impl CatalogState {
                 host: host.clone(),
                 target_id: id.clone(),
                 target_name: self.rows.iter().find(|r| r.id() == id).map(|r| r.display_name().to_string()),
+                is_host: domain_rules::normalize(host).is_some(),
             })
             .collect()
     }

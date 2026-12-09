@@ -59,7 +59,7 @@ struct DomainRulesTests {
         try Config(domainRules: ["vpn.example.com": "zen:{gone}"]).save(to: configURL)
         let state = catalog().load()
         #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
-        #expect(state.domainRuleRows == [DomainRuleRow(host: "vpn.example.com", targetID: "zen:{gone}", targetName: nil)])
+        #expect(state.domainRuleRows == [DomainRuleRow(host: "vpn.example.com", targetID: "zen:{gone}", targetName: nil, isHost: true)])
         try catalog().save(state)
         #expect(try Config.load(from: configURL).domainRules == ["vpn.example.com": "zen:{gone}"])
     }
@@ -69,9 +69,20 @@ struct DomainRulesTests {
         var state = catalog().load()
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
         state.rename("zen:{bbbb}", to: "Zuhause")
-        #expect(state.domainRuleRows == [DomainRuleRow(host: "VPN.Example.com.", targetID: "zen:{bbbb}", targetName: "Zuhause")])
+        #expect(state.domainRuleRows == [DomainRuleRow(host: "VPN.Example.com.", targetID: "zen:{bbbb}", targetName: "Zuhause", isHost: true)])
         try catalog().save(state)
         #expect(try Config.load(from: configURL).domainRules == ["VPN.Example.com.": "zen:{bbbb}"])
+    }
+
+    @Test func aHandWrittenKeyThatIsNoHostMatchesNothingAndCanOnlyBeRemoved() throws {
+        try write(#"{"domainRules": {"*.example.com": "zen:{bbbb}"}}"#)
+        var state = catalog().load()
+        #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
+        #expect(state.domainRuleRows.map(\.isHost) == [false])
+        #expect(state.setDomainRule("*.example.com", target: "zen:{aaaa}") == nil)
+        #expect(state.domainRules == ["*.example.com": "zen:{bbbb}"])
+        state.removeDomainRule("*.example.com")
+        #expect(state.domainRules.isEmpty)
     }
 
     @Test func ofTwoKeysForOneHostTheFirstInSortedOrderWins() throws {
@@ -123,5 +134,84 @@ struct DomainRulesTests {
         let state = catalog().load()
         #expect(state.configIsUnreadable)
         #expect(state.directTarget(for: links("https://a.com/")) == nil)
+    }
+
+    // MARK: Direct open (the 0.3 s batch window)
+
+    /// A catalog with rules to two spaces.
+    func ruledCatalog() -> CatalogState {
+        var state = catalog().load()
+        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
+        state.setDomainRule("mail.example.com", target: "zen:{aaaa}")
+        state.setDomainRule("wiki.example.com", target: "zen:{bbbb}")
+        return state
+    }
+
+    func holdNumber(_ decision: DirectOpen.Decision) -> UInt64? {
+        if case let .hold(number) = decision {
+            number
+        } else {
+            nil
+        }
+    }
+
+    @Test func aDirectOpenHoldsItsLinksUntilTheWindowEnds() throws {
+        var direct = DirectOpen()
+        let decision = direct.arrive(links("https://vpn.example.com/"), discover: ruledCatalog)
+        let number = try #require(holdNumber(decision))
+        #expect(direct.held != nil)
+        let expired = direct.expire(number)
+        let held = try #require(expired)
+        #expect(held.links == links("https://vpn.example.com/"))
+        #expect(held.target.id == "zen:{aaaa}")
+        #expect(direct.held == nil)
+        let again = direct.expire(number)
+        #expect(again == nil, "a hold opens once")
+    }
+
+    @Test func linksThatFollowJoinTheHeldOnesAndReuseTheirCatalog() throws {
+        var direct = DirectOpen()
+        let firstDecision = direct.arrive(links("https://vpn.example.com/"), discover: ruledCatalog)
+        let first = try #require(holdNumber(firstDecision))
+        let joined = direct.arrive(links("https://mail.example.com/")) {
+            Issue.record("held links keep their catalog")
+            return ruledCatalog()
+        }
+        let second = try #require(holdNumber(joined))
+        let stale = direct.expire(first)
+        #expect(stale == nil, "the first timer is stale once links joined")
+        let expired = direct.expire(second)
+        let held = try #require(expired)
+        #expect(held.links == links("https://vpn.example.com/", "https://mail.example.com/"))
+    }
+
+    @Test(arguments: ["https://wiki.example.com/", "https://example.org/"])
+    func aLinkThatFollowsToElsewhereShowsThePickerWithEveryLink(other: String) throws {
+        var direct = DirectOpen()
+        let firstDecision = direct.arrive(links("https://vpn.example.com/"), discover: ruledCatalog)
+        let first = try #require(holdNumber(firstDecision))
+        guard case let .picker(shown, _) = direct.arrive(links(other), discover: ruledCatalog) else {
+            Issue.record("\(other) goes elsewhere")
+            return
+        }
+        #expect(shown == links("https://vpn.example.com/", other))
+        #expect(direct.held == nil)
+        let stale = direct.expire(first)
+        #expect(stale == nil, "the picker has the links now")
+    }
+
+    @Test func linksWithoutRulesShowThePickerAndQuittingFlushesHeldOnes() {
+        var direct = DirectOpen()
+        guard case let .picker(shown, _) = direct.arrive(links("https://example.org/"), discover: ruledCatalog) else {
+            Issue.record("no rule covers example.org")
+            return
+        }
+        #expect(shown == links("https://example.org/"))
+        let nothing = direct.flush()
+        #expect(nothing == nil)
+        _ = direct.arrive(links("https://vpn.example.com/"), discover: ruledCatalog)
+        let flushed = direct.flush()
+        #expect(flushed?.target.id == "zen:{aaaa}")
+        #expect(direct.held == nil)
     }
 }
