@@ -31,8 +31,17 @@ extension Config.Rule {
         return app == nil ? nil : 2
     }
 
+    /// Whether the rule is the one for `app` and `host` (nil for any): the same app ignoring
+    /// case, and a host that stands for the same one, or neither has a host.
+    func isFor(app: String?, host: String?) -> Bool {
+        guard self.app?.lowercased() == app?.lowercased() else { return false }
+        guard let own = self.host, let host else { return self.host == nil && host == nil }
+        let normalized = DomainRules.normalize(host)
+        return normalized != nil && DomainRules.normalize(own) == normalized
+    }
+
     /// Whether the rule can match a link at all: it names an app or a host, and its host (if
-    /// any) is a host name. A hand-written `*.example.com` can't; the settings can only remove it.
+    /// any) is a host name. A hand-written `*.example.com` can't, until it is edited.
     public var canMatch: Bool {
         guard let host else { return app != nil }
         return DomainRules.normalize(host) != nil

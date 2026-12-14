@@ -58,6 +58,9 @@
         <span class="host">{t("{n} links", { n: view.links.length })}</span>
       {/if}
     </header>
+    {#if view.from}
+      <p class="from" title={view.fromTitle ?? undefined}>{t("from {apps}", { apps: view.from })}</p>
+    {/if}
 
     {#if view.configUnreadable}
       <p class="notice">{t("The configuration file can't be read; defaults are in use.")}</p>
@@ -138,6 +141,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+  }
+
+  .from {
+    margin: -4px 0 0;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .notice {

@@ -22,6 +22,19 @@ pub struct ZenConfig {
     pub profile_path: Option<String>,
 }
 
+/// A rule (SPEC 4.1): links from an app, to a host, or both, open in a target without the picker.
+/// `app` is an App ID (on Windows the opener's `.exe` path); `host` is kept as written and
+/// normalized only for matching ([`crate::domain_rules::normalize`]). A rule with neither
+/// matches nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Rule {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    pub target: String,
+}
+
 /// Every field is optional; unknown fields are ignored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -39,10 +52,26 @@ pub struct Config {
     pub targets: Option<BTreeMap<String, TargetOverride>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zen: Option<ZenConfig>,
-    /// Domain rules: host → target ID. Links to these hosts open in their target without the
-    /// picker (SPEC 4.1). Keys stay as written; [`crate::domain_rules::normalize`] reads them.
-    #[serde(rename = "domainRules", skip_serializing_if = "Option::is_none")]
-    pub domain_rules: Option<BTreeMap<String, String>>,
+    /// The rules, in the order the file has them. Up to Windows 0.2.0 the file had `domainRules`
+    /// instead; [`Config::decode`] turns them into rules ([`migrating_domain_rules`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<Rule>>,
+}
+
+/// What Windows 0.2.0 (and macOS 0.9.0) wrote and later versions only read.
+#[derive(Deserialize)]
+struct LegacyRules {
+    #[serde(rename = "domainRules")]
+    domain_rules: Option<BTreeMap<String, String>>,
+}
+
+/// The `domainRules` of 0.2.0 as rules: one per key, host as written, in the order 0.2.0 read them
+/// (sorted by UTF-8 bytes, as the map is), so of two keys for the same host the first still wins.
+pub fn migrating_domain_rules(domain_rules: &BTreeMap<String, String>) -> Vec<Rule> {
+    domain_rules
+        .iter()
+        .map(|(host, target)| Rule { app: None, host: Some(host.clone()), target: target.clone() })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -64,10 +93,23 @@ impl Config {
     /// Missing file → empty config. Malformed file → error, so the user gets told.
     pub fn load(path: &Path) -> Result<Config, ConfigError> {
         match std::fs::read(path) {
-            Ok(data) => serde_json::from_slice(&data).map_err(ConfigError::Json),
+            Ok(data) => Config::decode(&data).map_err(ConfigError::Json),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(ConfigError::Io(e)),
         }
+    }
+
+    /// The config in `data`. A file without `rules` but with the `domainRules` of 0.2.0 gets those
+    /// as rules; saving then writes only `rules`. With both, `rules` wins, so a rule removed since
+    /// doesn't come back. Malformed `domainRules` make the file unreadable, as they did in 0.2.0.
+    pub fn decode(data: &[u8]) -> Result<Config, serde_json::Error> {
+        let mut config: Config = serde_json::from_slice(data)?;
+        if config.rules.is_none()
+            && let Some(domain_rules) = serde_json::from_slice::<LegacyRules>(data)?.domain_rules
+        {
+            config.rules = Some(migrating_domain_rules(&domain_rules));
+        }
+        Ok(config)
     }
 
     /// Pretty, key-sorted JSON (as on macOS), written atomically.
@@ -137,21 +179,49 @@ mod tests {
         let json = r#"{"defaultTarget":"zen:{a}","order":["zen:{a}"],"hidden":["app:X"],"extraApps":["C:\\x.exe"],
             "targets":{"zen:{a}":{"label":"David","hotkey":"d"}},"zen":{"profilePath":null},"future":1,
             "domainRules":{"vpn.example.com":"zen:{a}"}}"#;
-        let c: Config = serde_json::from_str(json).unwrap();
+        let c = Config::decode(json.as_bytes()).unwrap();
         assert_eq!(c.default_target.as_deref(), Some("zen:{a}"));
         assert_eq!(c.targets.unwrap()["zen:{a}"].hotkey.as_deref(), Some("d"));
         assert_eq!(c.zen, Some(ZenConfig { profile_path: None }));
-        assert_eq!(c.domain_rules.unwrap()["vpn.example.com"], "zen:{a}");
+        assert_eq!(c.rules, Some(vec![rule(None, Some("vpn.example.com"), "zen:{a}")]));
+    }
+
+    fn rule(app: Option<&str>, host: Option<&str>, target: &str) -> Rule {
+        Rule { app: app.map(str::to_string), host: host.map(str::to_string), target: target.to_string() }
     }
 
     #[test]
-    fn domain_rules_are_optional_and_must_map_hosts_to_target_ids() {
+    fn rules_are_optional_and_must_be_a_list_of_rules_with_targets() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         Config { default_target: Some("a".into()), ..Default::default() }.save(&path).unwrap();
-        assert!(!std::fs::read_to_string(&path).unwrap().contains("domainRules"));
-        std::fs::write(&path, r#"{"domainRules":{"a.com":5}}"#).unwrap();
-        assert!(Config::load(&path).is_err());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("rules") && !text.contains("domainRules"));
+        for json in [r#"{"domainRules":{"a.com":5}}"#, r#"{"rules":{"a.com":"x"}}"#, r#"{"rules":[{"host":"a.com"}]}"#]
+        {
+            std::fs::write(&path, json).unwrap();
+            assert!(Config::load(&path).is_err(), "{json}");
+        }
+    }
+
+    #[test]
+    fn domain_rules_are_read_as_rules_until_the_first_save_writes_only_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        std::fs::write(&path, r#"{"domainRules":{"vpn.example.com":"a","VPN.example.com":"b"}}"#).unwrap();
+        let mut c = Config::load(&path).unwrap();
+        assert_eq!(
+            c.rules,
+            Some(vec![rule(None, Some("VPN.example.com"), "b"), rule(None, Some("vpn.example.com"), "a")])
+        );
+        c.rules.as_mut().unwrap().push(rule(Some(r"C:\Vault\vault.exe"), None, "a"));
+        c.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("domainRules"));
+        assert_eq!(Config::load(&path).unwrap(), c);
+        // With both keys, rules win.
+        std::fs::write(&path, r#"{"rules":[],"domainRules":{"vpn.example.com":"a"}}"#).unwrap();
+        assert_eq!(Config::load(&path).unwrap().rules, Some(vec![]));
     }
 
     #[test]

@@ -272,22 +272,47 @@ public extension CatalogState {
     /// - Returns: the rule's index in `rules`, or nil if refused (nothing changes).
     @discardableResult
     mutating func setRule(app: String?, host input: String?, target id: String) -> Int? {
-        let app = app.flatMap { $0.isEmpty ? nil : $0 }
-        let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let host = typed.isEmpty ? nil : DomainRules.normalize(typed)
-        guard typed.isEmpty || host != nil, app != nil || host != nil else { return nil }
+        guard let (app, host) = Self.ruleKey(app: app, host: input) else { return nil }
         let rule = Config.Rule(app: app, host: host, target: id)
-        let same = { (other: Config.Rule) in
-            other.app?.lowercased() == app?.lowercased() && other.host.flatMap(DomainRules.normalize) == host
-                && (other.host == nil) == (host == nil)
-        }
-        guard let first = rules.firstIndex(where: same) else {
+        guard let first = rules.firstIndex(where: { $0.isFor(app: app, host: host) }) else {
             rules.append(rule)
             return rules.count - 1
         }
         rules[first] = rule
-        rules = rules.enumerated().filter { $0.offset == first || !same($0.element) }.map(\.element)
-        return rules.firstIndex(of: rule)
+        return keepOnly(first, for: app, host: host)
+    }
+
+    /// Changes the app (nil: any app) and host (nil or empty: any host) of the rule at `index`, as
+    /// `ruleRows` lists it, keeping its target and place. A host that stands for the one the rule
+    /// has stays as written. Another rule for the same app and host goes; refused like `setRule`.
+    /// - Returns: the rule's index afterwards, or nil if refused (nothing changes).
+    @discardableResult
+    mutating func editRule(at index: Int, app: String?, host input: String?) -> Int? {
+        guard rules.indices.contains(index),
+              let (app, host) = Self.ruleKey(app: app, host: input, written: rules[index].host)
+        else { return nil }
+        rules[index].app = app
+        rules[index].host = host
+        return keepOnly(index, for: app, host: host)
+    }
+
+    /// The app and host a rule gets from what the settings give: empty is nil, a host is
+    /// normalized (unless it stands for `written`, which then stays). Nil if refused: a host that
+    /// isn't one, or neither app nor host.
+    private static func ruleKey(app: String?, host input: String?, written: String? = nil) -> (String?, String?)? {
+        let app = app.flatMap { $0.isEmpty ? nil : $0 }
+        let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let normalized = typed.isEmpty ? nil : DomainRules.normalize(typed)
+        guard typed.isEmpty || normalized != nil, app != nil || normalized != nil else { return nil }
+        let host = normalized != nil && written.flatMap(DomainRules.normalize) == normalized ? written : normalized
+        return (app, host)
+    }
+
+    /// Removes every rule for `app` and `host` but the one at `index`; that one's index afterwards.
+    private mutating func keepOnly(_ index: Int, for app: String?, host: String?) -> Int {
+        let before = rules[..<index].count { $0.isFor(app: app, host: host) }
+        rules = rules.enumerated().filter { $0.offset == index || !$0.element.isFor(app: app, host: host) }.map(\.element)
+        return index - before
     }
 
     /// Sends the rule at `index` (as `ruleRows` lists it) to another target, keeping it as written.
@@ -309,7 +334,7 @@ public extension CatalogState {
 }
 
 /// One rule as the settings list it.
-public struct RuleRow: Equatable, Sendable, Identifiable {
+public struct RuleRow: Hashable, Sendable, Identifiable {
     /// Its place in `CatalogState.rules`.
     public var index: Int
     /// The bundle ID of the app it is for; nil for any app.
@@ -320,7 +345,7 @@ public struct RuleRow: Equatable, Sendable, Identifiable {
     /// The target's name as the picker shows it; nil if the target isn't discovered right now.
     public var targetName: String?
     /// False for a rule written by hand that matches no link (`*.example.com`, neither app nor
-    /// host): the settings can only remove it.
+    /// host) until it is edited.
     public var canMatch: Bool
 
     public var id: Int {

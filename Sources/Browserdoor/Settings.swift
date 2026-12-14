@@ -20,6 +20,10 @@ final class SettingsModel {
     var renaming: String?
     /// The selected rule (its index) in the Rules pane.
     var ruleSelection: Int?
+    /// Why the last rule edit was refused; nil once one succeeds.
+    var ruleError: String?
+    /// Apps picked with "Choose App…" in the Rules pane, offered in its menus from then on.
+    var chosenRuleApps: [String] = []
 
     private let environment = SystemEnvironment()
     private var catalog: TargetCatalog {
@@ -154,14 +158,42 @@ final class SettingsModel {
 
     /// Sends links from `app` (nil: any app) to the host `host` names (empty: any host) to a
     /// target, in place of any rule for the same app and host.
-    /// - Returns: the rule's index, or nil if refused; then nothing changes or is saved.
+    /// - Returns: the rule's index, or nil if refused (`ruleError` says why); then nothing
+    ///   changes or is saved.
     @discardableResult
     func setRule(app: String?, host: String, target id: String) -> Int? {
         var edited = state
-        guard let index = edited.setRule(app: app, host: host, target: id) else { return nil }
+        guard let index = edited.setRule(app: app, host: host, target: id) else {
+            ruleError = Self.refusal(app: app, host: host)
+            return nil
+        }
         edit { $0 = edited }
         ruleSelection = index
+        ruleError = nil
         return index
+    }
+
+    /// Changes the app and host of the rule at `index`, keeping its target.
+    /// - Returns: false if refused (`ruleError` says why); then nothing changes or is saved.
+    @discardableResult
+    func editRule(at index: Int, app: String?, host: String) -> Bool {
+        var edited = state
+        guard let moved = edited.editRule(at: index, app: app, host: host) else {
+            ruleError = Self.refusal(app: app, host: host)
+            return false
+        }
+        edit { $0 = edited }
+        ruleSelection = moved
+        ruleError = nil
+        return true
+    }
+
+    /// Why a rule for `app` and `host` was refused.
+    private static func refusal(app: String?, host: String) -> String {
+        let typed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty && app == nil
+            ? L("A rule needs an app, a host or both.")
+            : L("“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", typed)
     }
 
     func setRuleTarget(at index: Int, to id: String) {
@@ -171,6 +203,7 @@ final class SettingsModel {
     func removeRule(at index: Int) {
         edit { $0.removeRule(at: index) }
         ruleSelection = nil
+        ruleError = nil
     }
 
     func removeSelectedRule() {
@@ -179,15 +212,30 @@ final class SettingsModel {
         }
     }
 
-    /// Asks for an app a rule should be for; its bundle ID, or nil if cancelled.
+    /// The apps a rule's From menu offers: those in rules or chosen, then the running ones, by name.
+    var ruleAppChoices: [String] {
+        var seen = Set<String>()
+        let candidates = state.rules.compactMap(\.app) + chosenRuleApps
+            + NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+            .compactMap(\.bundleIdentifier)
+        return candidates.filter { seen.insert($0.lowercased()).inserted }
+            .sorted { RuleApp.name(of: $0).localizedStandardCompare(RuleApp.name(of: $1)) == .orderedAscending }
+    }
+
+    /// Asks for an app a rule should be for; its bundle ID (offered in the menus from then on),
+    /// or nil if cancelled.
     func chooseRuleApp() -> String? {
         let panel = NSOpenPanel()
         panel.title = L("Choose an App")
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return environment.appInfo(at: url)?.bundleId
+        guard panel.runModal() == .OK, let url = panel.url, let id = environment.appInfo(at: url)?.bundleId else { return nil }
+        if !chosenRuleApps.contains(id) {
+            chosenRuleApps.append(id)
+        }
+        return id
     }
 
     func chooseZenProfile() {
@@ -666,32 +714,19 @@ private struct HotkeyRecorder: View {
 }
 
 /// Rules (SPEC 4.1): links from an app, to a host, or both, open in their target without the picker.
+/// Every part of a rule can be changed in its row: the app in its menu, the host in its field
+/// (Return or leaving the field applies it), the target in its menu.
 private struct RulesTab: View {
     @Bindable var model: SettingsModel
     /// The app a new rule is for; nil for any app.
     @State private var draftApp: String?
-    /// Apps chosen with "Choose App…", offered in the menu from then on.
-    @State private var chosenApps: [String] = []
     /// The host being typed; it becomes a rule only on Add or Return.
     @State private var draftHost = ""
     @State private var draftTarget: String?
-    /// What was typed when Add refused it.
-    @State private var refused: String?
 
     /// The target a new rule gets: the one chosen, else the first.
     private var newTarget: String? {
         draftTarget.flatMap { id in model.state.rows.contains { $0.id == id } ? id : nil } ?? model.state.rows.first?.id
-    }
-
-    /// The apps the From menu offers: those in rules or chosen, then the running ones, by name.
-    private var appChoices: [String] {
-        var seen = Set<String>()
-        let named = (model.state.rules.compactMap(\.app) + chosenApps + [draftApp].compactMap(\.self))
-            + NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
-            .compactMap(\.bundleIdentifier)
-        return named.filter { seen.insert($0.lowercased()).inserted }
-            .sorted { RuleApp.name(of: $0).localizedStandardCompare(RuleApp.name(of: $1)) == .orderedAscending }
     }
 
     var body: some View {
@@ -702,7 +737,7 @@ private struct RulesTab: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 List(selection: $model.ruleSelection) {
-                    ForEach(model.state.ruleRows) { rule in
+                    ForEach(model.state.ruleRows, id: \.self) { rule in
                         RuleView(rule: rule, model: model)
                             .tag(rule.index as Int?)
                     }
@@ -729,17 +764,7 @@ private struct RulesTab: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             HStack {
-                Picker(L("From"), selection: Binding(get: { draftApp }, set: chooseApp)) {
-                    Text(L("Any app")).tag(String?.none)
-                    Divider()
-                    ForEach(appChoices, id: \.self) { app in
-                        Text(RuleApp.name(of: app)).tag(app as String?)
-                    }
-                    Divider()
-                    Text(L("Choose App…")).tag(Self.chooseTag as String?)
-                }
-                .labelsHidden()
-                .frame(width: 150)
+                RuleAppMenu(app: draftApp, model: model, label: L("From")) { draftApp = $0 }
                 TextField(draftApp == nil ? L("Host, e.g. vpn.example.com") : L("Host (optional)"), text: $draftHost)
                     .onSubmit(add)
                     .accessibilityLabel(L("Host"))
@@ -753,11 +778,9 @@ private struct RulesTab: View {
                 Button(L("Add"), action: add)
                     .disabled((draftApp == nil && draftHost.trimmingCharacters(in: .whitespaces).isEmpty) || newTarget == nil)
             }
-            .onChange(of: draftHost) { refused = nil }
-            if let refused {
-                Text(L("“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", refused))
-                    .font(.callout)
-                    .foregroundStyle(.red)
+            .onChange(of: draftHost) { model.ruleError = nil }
+            if let error = model.ruleError {
+                Text(error).font(.callout).foregroundStyle(.red)
             } else if let error = model.configError {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
@@ -765,29 +788,10 @@ private struct RulesTab: View {
         .padding(20)
     }
 
-    /// The From menu's last item: not an app, it asks for one.
-    private static let chooseTag = "\u{0}choose"
-
-    private func chooseApp(_ app: String?) {
-        guard app == Self.chooseTag else {
-            draftApp = app
-            return
-        }
-        if let chosen = model.chooseRuleApp() {
-            if !chosenApps.contains(chosen) {
-                chosenApps.append(chosen)
-            }
-            draftApp = chosen
-        }
-    }
-
     private func add() {
-        let input = draftHost.trimmingCharacters(in: .whitespaces)
-        guard draftApp != nil || !input.isEmpty, let target = newTarget else { return }
-        if model.setRule(app: draftApp, host: input, target: target) != nil {
+        guard let target = newTarget else { return }
+        if model.setRule(app: draftApp, host: draftHost, target: target) != nil {
             draftHost = ""
-        } else {
-            refused = input
         }
     }
 }
@@ -810,48 +814,103 @@ enum RuleApp {
     }
 }
 
-/// One rule: the app it is for, its host as the config has it, and the target its links open in.
+/// A menu of the apps a rule can be for: any app, the apps `ruleAppChoices` offers, and
+/// "Choose App…", which asks for one. `onChange` gets the bundle ID, or nil for any app.
+private struct RuleAppMenu: View {
+    var app: String?
+    let model: SettingsModel
+    var label: String
+    var onChange: (String?) -> Void
+
+    /// The last item: not an app, it asks for one.
+    private static let chooseTag = "\u{0}choose"
+
+    var body: some View {
+        Picker(label, selection: Binding(get: { app }, set: pick)) {
+            Text(L("Any app")).tag(String?.none)
+            Divider()
+            ForEach(choices, id: \.self) { id in
+                Label {
+                    Text(RuleApp.name(of: id))
+                } icon: {
+                    if let icon = RuleApp.icon(of: id) {
+                        Image(nsImage: icon)
+                    }
+                }
+                .tag(id as String?)
+            }
+            Divider()
+            Text(L("Choose App…")).tag(Self.chooseTag as String?)
+        }
+        .labelsHidden()
+        .frame(width: 150)
+        .help(app ?? L("Links from any app"))
+    }
+
+    /// The offered apps, with this menu's own app even if no longer offered otherwise.
+    private var choices: [String] {
+        let offered = model.ruleAppChoices
+        guard let app, !offered.contains(where: { $0.caseInsensitiveCompare(app) == .orderedSame }) else { return offered }
+        return [app] + offered
+    }
+
+    private func pick(_ id: String?) {
+        guard id == Self.chooseTag else {
+            onChange(id)
+            return
+        }
+        if let chosen = model.chooseRuleApp() {
+            onChange(chosen)
+        }
+    }
+}
+
+/// One rule, every part editable: the app it is for, its host as the config has it, and the
+/// target its links open in.
 private struct RuleView: View {
     let rule: RuleRow
     let model: SettingsModel
+    @State private var host: String
+    @FocusState private var editingHost: Bool
+
+    init(rule: RuleRow, model: SettingsModel) {
+        self.rule = rule
+        self.model = model
+        _host = State(initialValue: rule.host ?? "")
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                if let app = rule.app {
-                    if let icon = RuleApp.icon(of: app) {
-                        Image(nsImage: icon).resizable().frame(width: 16, height: 16)
+            RuleAppMenu(app: rule.app, model: model, label: L("App for this rule")) { app in
+                model.editRule(at: rule.index, app: app, host: rule.host ?? "")
+            }
+            TextField(rule.app == nil ? L("Host, e.g. vpn.example.com") : L("Any host"), text: $host)
+                .textFieldStyle(.plain)
+                .focused($editingHost)
+                .onSubmit(applyHost)
+                .onChange(of: editingHost) { _, editing in
+                    if !editing {
+                        applyHost()
                     }
-                    Text(RuleApp.name(of: app))
-                } else {
-                    Text(L("Any app")).foregroundStyle(.secondary)
                 }
-            }
-            .lineLimit(1)
-            .frame(width: 140, alignment: .leading)
-            .help(rule.app ?? L("Links from any app"))
-            Group {
-                if let host = rule.host {
-                    Text(host).truncationMode(.middle).help(host)
-                } else {
-                    Text(L("Any host")).foregroundStyle(.secondary)
-                }
-            }
-            .lineLimit(1)
+                .foregroundStyle(rule.canMatch ? .primary : Color.red)
+                .help(rule.canMatch ? (rule.host ?? L("Links to any host")) : L("This rule matches no link. Enter a host like vpn.example.com, or choose an app."))
+                .accessibilityLabel(L("Host"))
             Spacer(minLength: 8)
-            if rule.canMatch {
-                targetMenu
-            } else {
-                // Written by hand so that it matches no link; it can only be removed.
-                Text(L("Not a host name"))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 150, alignment: .leading)
-                    .help(L("This rule matches no link. Remove it and add the host again."))
-            }
+            targetMenu
         }
         .padding(.vertical, 2)
         .contextMenu {
             Button(L("Remove")) { model.removeRule(at: rule.index) }
+        }
+    }
+
+    /// Applies the typed host if it changed; a refused one goes back to the rule's.
+    private func applyHost() {
+        let typed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != (rule.host ?? "") else { return }
+        if !model.editRule(at: rule.index, app: rule.app, host: typed) {
+            host = rule.host ?? ""
         }
     }
 

@@ -1,12 +1,13 @@
 //! Target catalog: config + discovery → the targets, their labels, hotkeys and order; saves edits.
 //! The single source for the picker and the settings window.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::config::{Config, ConfigError, TargetOverride, ZenConfig};
+use crate::config::{Config, ConfigError, Rule, TargetOverride, ZenConfig};
 use crate::discovery::{BrowserEnvironment, Discovery};
 use crate::domain_rules;
+use crate::rules::{self, Opener};
 use crate::target::Target;
 use crate::target_id::TargetId;
 use crate::zen_routing::{self, LittleZen};
@@ -51,17 +52,21 @@ impl PickerEntry {
     }
 }
 
-/// One domain rule as the settings list it.
+/// One rule as the settings list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DomainRuleRow {
-    /// The host as the config has it.
-    pub host: String,
+pub struct RuleRow {
+    /// Its place in [`CatalogState::rules`].
+    pub index: usize,
+    /// The App ID of the app it is for; None for any app.
+    pub app: Option<String>,
+    /// The host as the config has it; None for any host.
+    pub host: Option<String>,
     pub target_id: String,
     /// The target's name as the picker shows it; None if the target isn't discovered right now.
     pub target_name: Option<String>,
-    /// False for a key written by hand that is no host (`*.example.com`): it matches no link,
-    /// and the settings can only remove it.
-    pub is_host: bool,
+    /// False for a rule written by hand that matches no link (`*.example.com`, neither app nor
+    /// host) until it is edited.
+    pub can_match: bool,
 }
 
 pub struct TargetCatalog<'a> {
@@ -140,9 +145,8 @@ pub struct CatalogState {
     /// Paths of `.exe` files the user added.
     pub extra_apps: Vec<String>,
     pub zen_profile_path: Option<String>,
-    /// Domain rules as the config has them: host as written → target ID. Sorted, so of two keys
-    /// for the same host the first wins, as on macOS.
-    pub domain_rules: BTreeMap<String, String>,
+    /// The rules as the config has them, in its order (SPEC 4.1).
+    pub rules: Vec<Rule>,
     /// The config file exists but couldn't be parsed; defaults are in use, saving replaces it.
     pub config_is_unreadable: bool,
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); None if not.
@@ -174,7 +178,7 @@ impl CatalogState {
             default_target: base.default_target.clone(),
             extra_apps: base.extra_apps.clone().unwrap_or_default(),
             zen_profile_path: base.zen.as_ref().and_then(|z| z.profile_path.clone()),
-            domain_rules: base.domain_rules.clone().unwrap_or_default(),
+            rules: base.rules.clone().unwrap_or_default(),
             config_is_unreadable,
             little_zen: None,
             base,
@@ -206,7 +210,7 @@ impl CatalogState {
         c.default_target = self.default_target.clone();
         c.extra_apps = Some(self.extra_apps.clone());
         c.zen = self.zen_profile_path.clone().map(|p| ZenConfig { profile_path: Some(p) });
-        c.domain_rules = (!self.domain_rules.is_empty()).then(|| self.domain_rules.clone());
+        c.rules = (!self.rules.is_empty()).then(|| self.rules.clone());
         c
     }
 
@@ -247,17 +251,18 @@ impl CatalogState {
         self.picker_entries().into_iter().filter_map(|e| e.hotkey.map(|k| (e.target.id, k))).collect()
     }
 
-    /// The target that opens `links` without the picker (SPEC 4.1): the one the domain rules send
-    /// every link to, if it is discovered (hidden or not). None means the picker shows: no rules,
-    /// a link without one, rules to different targets, or a target that isn't there.
-    pub fn direct_target(&self, links: &[String]) -> Option<&Target> {
-        if self.domain_rules.is_empty() || links.is_empty() {
+    /// The target that opens `links` without the picker (SPEC 4.1): the one the rules send every
+    /// link to, if it is discovered (hidden or not). `openers[i]` is the app `links[i]` came from,
+    /// if known. None means the picker shows: no rules, a link no rule fits, rules to different
+    /// targets, or a target that isn't there.
+    pub fn direct_target(&self, links: &[String], openers: &[Option<Opener>]) -> Option<&Target> {
+        if self.rules.is_empty() || links.is_empty() {
             return None;
         }
-        let lookup = self.rule_lookup();
         let mut id: Option<&str> = None;
-        for link in links {
-            let target = *lookup.get(&domain_rules::host_of(link)?)?;
+        for (i, link) in links.iter().enumerate() {
+            let opener = openers.get(i).and_then(Option::as_ref);
+            let target = rules::target_for(&self.rules, link, opener)?;
             if id.is_some_and(|id| id != target) {
                 return None;
             }
@@ -266,26 +271,18 @@ impl CatalogState {
         self.targets.iter().find(|t| Some(t.id.as_str()) == id)
     }
 
-    /// Normalized host → target ID. Of keys for the same host, the first in sorted order wins.
-    fn rule_lookup(&self) -> HashMap<String, &str> {
-        let mut lookup = HashMap::new();
-        for (key, target) in &self.domain_rules {
-            if let Some(host) = domain_rules::normalize(key) {
-                lookup.entry(host).or_insert(target.as_str());
-            }
-        }
-        lookup
-    }
-
-    /// The domain rules for the settings, sorted by host as written.
-    pub fn domain_rule_rows(&self) -> Vec<DomainRuleRow> {
-        self.domain_rules
+    /// The rules for the settings, in the config's order.
+    pub fn rule_rows(&self) -> Vec<RuleRow> {
+        self.rules
             .iter()
-            .map(|(host, id)| DomainRuleRow {
-                host: host.clone(),
-                target_id: id.clone(),
-                target_name: self.rows.iter().find(|r| r.id() == id).map(|r| r.display_name().to_string()),
-                is_host: domain_rules::normalize(host).is_some(),
+            .enumerate()
+            .map(|(index, rule)| RuleRow {
+                index,
+                app: rule.app.clone(),
+                host: rule.host.clone(),
+                target_id: rule.target.clone(),
+                target_name: self.rows.iter().find(|r| r.id() == rule.target).map(|r| r.display_name().to_string()),
+                can_match: rules::can_match(rule),
             })
             .collect()
     }
@@ -372,19 +369,61 @@ impl CatalogState {
         self.zen_profile_path = path.filter(|p| !p.is_empty()).map(str::to_string);
     }
 
-    /// Sends links to the host `input` names (a host, or a pasted URL) to `target`. The rule
-    /// replaces any other for the same host. Input that names no host changes nothing. Returns
-    /// the host, or None if `input` was refused.
-    pub fn set_domain_rule(&mut self, input: &str, target: &str) -> Option<String> {
-        let host = domain_rules::normalize(input)?;
-        self.domain_rules.retain(|key, _| domain_rules::normalize(key).as_ref() != Some(&host));
-        self.domain_rules.insert(host.clone(), target.to_string());
-        Some(host)
+    /// Sends links from `app` (an App ID; None or empty for any app) to the host `host` names (a
+    /// host or a pasted URL; empty for any host) to `target`. The rule takes the place of one for
+    /// the same app and host, else it is added at the end. A rule needs an app or a host; a host
+    /// that isn't one is refused. Returns the rule's index, or None if refused (nothing changes).
+    pub fn set_rule(&mut self, app: Option<&str>, host: &str, target: &str) -> Option<usize> {
+        let (app, host) = rule_key(app, host, None)?;
+        let rule = Rule { app: app.clone(), host: host.clone(), target: target.to_string() };
+        match self.rules.iter().position(|r| rules::is_for(r, app.as_deref(), host.as_deref())) {
+            Some(first) => {
+                self.rules[first] = rule;
+                Some(self.keep_only(first, app.as_deref(), host.as_deref()))
+            }
+            None => {
+                self.rules.push(rule);
+                Some(self.rules.len() - 1)
+            }
+        }
     }
 
-    /// Removes the rule with this host, as `domain_rule_rows` lists it.
-    pub fn remove_domain_rule(&mut self, host: &str) {
-        self.domain_rules.remove(host);
+    /// Changes the app (None or empty: any app) and host (empty: any host) of the rule at `index`,
+    /// as `rule_rows` lists it, keeping its target and place. A host that stands for the one the
+    /// rule has stays as written. Another rule for the same app and host goes; refused like
+    /// `set_rule`. Returns the rule's index afterwards, or None if refused (nothing changes).
+    pub fn edit_rule(&mut self, index: usize, app: Option<&str>, host: &str) -> Option<usize> {
+        let written = self.rules.get(index)?.host.clone();
+        let (app, host) = rule_key(app, host, written.as_deref())?;
+        self.rules[index].app = app.clone();
+        self.rules[index].host = host.clone();
+        Some(self.keep_only(index, app.as_deref(), host.as_deref()))
+    }
+
+    /// Sends the rule at `index` (as `rule_rows` lists it) to another target, keeping it as written.
+    pub fn set_rule_target(&mut self, index: usize, target: &str) {
+        if let Some(rule) = self.rules.get_mut(index) {
+            rule.target = target.to_string();
+        }
+    }
+
+    /// Removes the rule at `index`, as `rule_rows` lists it.
+    pub fn remove_rule(&mut self, index: usize) {
+        if index < self.rules.len() {
+            self.rules.remove(index);
+        }
+    }
+
+    /// Removes every rule for `app` and `host` but the one at `index`; that one's index afterwards.
+    fn keep_only(&mut self, index: usize, app: Option<&str>, host: Option<&str>) -> usize {
+        let before = self.rules[..index].iter().filter(|r| rules::is_for(r, app, host)).count();
+        let mut i = 0;
+        self.rules.retain(|r| {
+            let keep = i == index || !rules::is_for(r, app, host);
+            i += 1;
+            keep
+        });
+        index - before
     }
 
     fn edit(&mut self, id: &str, change: impl FnOnce(&mut TargetSetting)) {
@@ -392,4 +431,21 @@ impl CatalogState {
             change(r);
         }
     }
+}
+
+/// The app and host a rule gets from what the settings give: empty is None, a host is normalized
+/// (unless it stands for `written`, which then stays). None if refused: a host that isn't one, or
+/// neither app nor host.
+fn rule_key(app: Option<&str>, host: &str, written: Option<&str>) -> Option<(Option<String>, Option<String>)> {
+    let app = app.filter(|a| !a.is_empty()).map(str::to_string);
+    let typed = host.trim();
+    let normalized = if typed.is_empty() { None } else { Some(domain_rules::normalize(typed)?) };
+    if app.is_none() && normalized.is_none() {
+        return None;
+    }
+    let host = match (&normalized, written) {
+        (Some(n), Some(w)) if domain_rules::normalize(w).as_ref() == Some(n) => Some(w.to_string()),
+        _ => normalized,
+    };
+    Some((app, host))
 }

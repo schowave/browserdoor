@@ -86,6 +86,49 @@ struct OpenerTests {
         #expect(state.rules[1].target == "zen:{aaaa}")
     }
 
+    @Test func editingARuleChangesItsAppAndHostInPlace() throws {
+        var state = try catalog(
+            Config.Rule(host: "VPN.Example.com.", target: "zen:{aaaa}"),
+            Config.Rule(host: "mail.example.com", target: "zen:{bbbb}")
+        )
+        // The same host, written another way, stays as written; the app is new.
+        #expect(state.editRule(at: 0, app: "com.1password.1password", host: "vpn.example.com") == 0)
+        #expect(state.rules[0] == Config.Rule(app: "com.1password.1password", host: "VPN.Example.com.", target: "zen:{aaaa}"))
+        // Another host is normalized; no host is any host once an app is set.
+        #expect(state.editRule(at: 0, app: "com.1password.1password", host: " https://Login.MicrosoftOnline.com/x ") == 0)
+        #expect(state.rules[0].host == "login.microsoftonline.com")
+        #expect(state.editRule(at: 0, app: "com.1password.1password", host: "") == 0)
+        #expect(state.rules[0] == Config.Rule(app: "com.1password.1password", target: "zen:{aaaa}"))
+        #expect(state.rules[1] == Config.Rule(host: "mail.example.com", target: "zen:{bbbb}"))
+    }
+
+    @Test func editingIntoAnotherRulesAppAndHostReplacesThatOne() throws {
+        var state = try catalog(
+            Config.Rule(host: "mail.example.com", target: "zen:{bbbb}"),
+            Config.Rule(app: "com.1password.1password", target: "zen:{aaaa}")
+        )
+        #expect(state.editRule(at: 1, app: nil, host: "MAIL.example.com") == 0)
+        #expect(state.rules == [Config.Rule(host: "mail.example.com", target: "zen:{aaaa}")])
+    }
+
+    @Test func refusedEditsChangeNothing() throws {
+        let rule = Config.Rule(app: "com.1password.1password", host: "vpn.example.com", target: "zen:{aaaa}")
+        var state = try catalog(rule)
+        #expect(state.editRule(at: 0, app: nil, host: "") == nil)
+        #expect(state.editRule(at: 0, app: nil, host: "*.example.com") == nil)
+        #expect(state.editRule(at: 0, app: "com.1password.1password", host: "10.0.0.1") == nil)
+        #expect(state.editRule(at: 3, app: nil, host: "vpn.example.com") == nil)
+        #expect(state.rules == [rule])
+    }
+
+    @Test func aRuleThatMatchedNothingWorksOnceEdited() throws {
+        var state = try catalog(Config.Rule(host: "*.example.com", target: "zen:{aaaa}"))
+        #expect(state.ruleRows.map(\.canMatch) == [false])
+        #expect(state.editRule(at: 0, app: nil, host: "a.example.com") == 0)
+        #expect(state.ruleRows.map(\.canMatch) == [true])
+        #expect(try state.directTarget(for: [#require(URL(string: "https://a.example.com/"))])?.id == "zen:{aaaa}")
+    }
+
     @Test func linksThatFollowKeepTheirOpener() throws {
         let state = try catalog(Config.Rule(app: "com.1password.1password", target: "zen:{aaaa}"))
         var direct = DirectOpen()

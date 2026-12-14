@@ -3,7 +3,7 @@
 
 use browserdoor_core::direct_open::{self, Decision, Held};
 use browserdoor_core::picker::PickerInput;
-use browserdoor_core::{DirectOpen, LinkOpener, PickerEffect, PickerSession, TargetCatalog, placement};
+use browserdoor_core::{DirectOpen, LinkOpener, Opener, PickerEffect, PickerSession, TargetCatalog, placement};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
@@ -21,8 +21,20 @@ pub struct PickerState {
     pub session: Option<PickerSession>,
     /// The mouse position the picker opened at, and the monitor's work area and scale.
     anchor: Option<((i32, i32), placement::Rect, f64)>,
-    /// Links that domain rules send to one target, waiting for more (`hold`).
+    /// Links that the rules send to one target, waiting for more (`hold`).
     direct: DirectOpen,
+    /// The apps the open picker's links came from, each once.
+    openers: Vec<Opener>,
+}
+
+impl PickerState {
+    fn add_openers(&mut self, openers: impl IntoIterator<Item = Option<Opener>>) {
+        for opener in openers.into_iter().flatten() {
+            if !self.openers.contains(&opener) {
+                self.openers.push(opener);
+            }
+        }
+    }
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
@@ -61,37 +73,45 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Links arrived: a new picker at the mouse, or more links for the open one. Links that domain
-/// rules all send to one target open there instead, without the picker (SPEC 4.1).
-pub fn present(app: &AppHandle, links: Vec<String>) {
+/// Links arrived from `opener` (if known): a new picker at the mouse, or more links for the open
+/// one. Links that the rules all send to one target open there instead, without the picker
+/// (SPEC 4.1).
+pub fn present(app: &AppHandle, links: Vec<String>, opener: Option<Opener>) {
     let state = app.state::<AppState>();
     let Some(window) = app.get_webview_window(LABEL) else { return };
     let view = {
-        let Ok(mut picker) = state.picker.lock() else { return };
-        if let Some(session) = picker.session.as_mut() {
+        let Ok(mut guard) = state.picker.lock() else { return };
+        let picker = &mut *guard;
+        if picker.session.is_some() {
+            picker.add_openers([opener]);
+            let Some(session) = picker.session.as_mut() else { return };
             session.add(links);
-            let view = views::picker(&state, session);
-            drop(picker);
+            let view = views::picker(&state, session, &picker.openers);
+            drop(guard);
             let _ = window.emit_to(LABEL, "picker-state", &view);
             let _ = window.set_focus();
             return;
         }
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
-        let decision = picker.direct.arrive(links, || {
+        let decision = picker.direct.arrive(links, opener, || {
             let env = system::WinEnv::new();
             TargetCatalog { environment: &env, config_path: prefs::config_path() }.load()
         });
         let (links, catalog) = match decision {
-            Decision::Picker { links, catalog } => (links, catalog),
+            Decision::Picker { links, openers, catalog } => {
+                picker.openers.clear();
+                picker.add_openers(openers);
+                (links, catalog)
+            }
             Decision::Hold { number } => {
-                drop(picker);
+                drop(guard);
                 hold(app.clone(), number);
                 return;
             }
         };
         let session = PickerSession::from_catalog(links, &catalog);
-        let view = views::picker(&state, &session);
+        let view = views::picker(&state, &session, &picker.openers);
         let anchor = system::mouse_and_work_area();
         picker.anchor = Some(anchor);
         let height = estimated_height(&session);
@@ -182,14 +202,14 @@ fn input(app: &AppHandle, input: PickerInput) -> Option<PickerView> {
         return None;
     }
     let picker = state.picker.lock().ok()?;
-    picker.session.as_ref().map(|s| views::picker(&state, s))
+    picker.session.as_ref().map(|s| views::picker(&state, s, &picker.openers))
 }
 
 #[tauri::command]
 pub fn picker_state(app: AppHandle) -> Option<PickerView> {
     let state = app.state::<AppState>();
     let picker = state.picker.lock().ok()?;
-    picker.session.as_ref().map(|s| views::picker(&state, s))
+    picker.session.as_ref().map(|s| views::picker(&state, s, &picker.openers))
 }
 
 /// Async: its effects may open the settings window, which must not be built in a sync command.
