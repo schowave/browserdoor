@@ -826,7 +826,8 @@ private struct RuleAppMenu: View {
     private static let chooseTag = "\u{0}choose"
 
     var body: some View {
-        Picker(label, selection: Binding(get: { app }, set: pick)) {
+        // A closure, not `set: pick`: Swift 6.3 crashes generating the thunk for the method reference.
+        Picker(label, selection: Binding(get: { app }, set: { pick($0) })) {
             Text(L("Any app")).tag(String?.none)
             Divider()
             ForEach(choices, id: \.self) { id in
