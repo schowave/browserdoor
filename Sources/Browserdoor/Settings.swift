@@ -809,8 +809,13 @@ enum RuleApp {
         return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
+    /// The app's icon at menu size: a menu draws an image at its own size and ignores SwiftUI's
+    /// frame, and NSWorkspace's icons are 32 pt, which a pop-up button clips.
     static func icon(of bundleId: String) -> NSImage? {
-        url(of: bundleId).map { NSWorkspace.shared.icon(forFile: $0.path) }
+        guard let url = url(of: bundleId),
+              let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage else { return nil }
+        icon.size = NSSize(width: 16, height: 16)
+        return icon
     }
 }
 
