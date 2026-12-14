@@ -1,6 +1,6 @@
 import Foundation
 
-/// Domain rules (SPEC 4.1): the host a link goes to, and the host a rule typed in the settings
+/// Hosts for rules (SPEC 4.1): the host a link goes to, and the host a rule typed in the settings
 /// stands for. A rule names one exact host, so only a host name qualifies: no IP address (the
 /// URL parsers of the two apps read IPv4 forms differently), no IPv6, no pattern.
 /// `fixtures/domain-rules/cases.json` pins the results; the Windows app reads it too.

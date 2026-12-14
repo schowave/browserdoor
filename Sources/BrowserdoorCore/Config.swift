@@ -18,6 +18,21 @@ public struct Config: Codable, Equatable, Sendable {
         }
     }
 
+    /// A rule (SPEC 4.1): links from an app, to a host, or both, open in a target without the
+    /// picker. `app` is an App ID (a bundle ID); `host` is kept as written and normalized only for
+    /// matching (`DomainRules.normalize`). A rule with neither matches nothing.
+    public struct Rule: Codable, Equatable, Hashable, Sendable {
+        public var app: String?
+        public var host: String?
+        public var target: String
+
+        public init(app: String? = nil, host: String? = nil, target: String) {
+            self.app = app
+            self.host = host
+            self.target = target
+        }
+    }
+
     public var defaultTarget: String?
     public var order: [String]?
     public var hidden: [String]?
@@ -25,9 +40,9 @@ public struct Config: Codable, Equatable, Sendable {
     public var extraApps: [String]?
     public var targets: [String: TargetOverride]?
     public var zen: Zen?
-    /// Domain rules: host → target ID. Links to these hosts open in their target without the
-    /// picker (SPEC 4.1). Keys stay as written; `DomainRules.normalize` reads them.
-    public var domainRules: [String: String]?
+    /// The rules, in the order the file has them. Up to 0.9.0 the file had `domainRules`
+    /// instead; `decode` turns them into rules (`migratingDomainRules`).
+    public var rules: [Rule]?
 
     public init(
         defaultTarget: String? = nil,
@@ -36,7 +51,7 @@ public struct Config: Codable, Equatable, Sendable {
         extraApps: [String]? = nil,
         targets: [String: TargetOverride]? = nil,
         zen: Zen? = nil,
-        domainRules: [String: String]? = nil
+        rules: [Rule]? = nil
     ) {
         self.defaultTarget = defaultTarget
         self.order = order
@@ -44,7 +59,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.extraApps = extraApps
         self.targets = targets
         self.zen = zen
-        self.domainRules = domainRules
+        self.rules = rules
     }
 
     public static func fileURL(home: URL) -> URL {
@@ -54,7 +69,30 @@ public struct Config: Codable, Equatable, Sendable {
     /// Missing file → empty config. Malformed file → throws, so the user gets told.
     public static func load(from url: URL) throws -> Config {
         guard FileManager.default.fileExists(atPath: url.path) else { return Config() }
-        return try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
+        return try decode(Data(contentsOf: url))
+    }
+
+    /// The config in `data`. A file without `rules` but with the `domainRules` of 0.9.0 gets
+    /// those as rules; saving then writes only `rules`. With both, `rules` wins, so a rule
+    /// removed since doesn't come back. Malformed `domainRules` make the file unreadable, as
+    /// they did in 0.9.0.
+    public static func decode(_ data: Data) throws -> Config {
+        var config = try JSONDecoder().decode(Config.self, from: data)
+        if config.rules == nil, let domainRules = try JSONDecoder().decode(LegacyRules.self, from: data).domainRules {
+            config.rules = migratingDomainRules(domainRules)
+        }
+        return config
+    }
+
+    /// The `domainRules` of 0.9.0 as rules: one per key, host as written, in the order 0.9.0
+    /// read them (`DomainRules.precedes`), so of two keys for the same host the first still wins.
+    public static func migratingDomainRules(_ domainRules: [String: String]) -> [Rule] {
+        domainRules.keys.sorted(by: DomainRules.precedes).map { Rule(host: $0, target: domainRules[$0]!) }
+    }
+
+    /// What 0.9.0 wrote and later versions only read.
+    private struct LegacyRules: Decodable {
+        var domainRules: [String: String]?
     }
 
     /// Writes the config as pretty, key-sorted JSON (stable diffs for dotfiles), atomically.

@@ -6,6 +6,14 @@ import SwiftUI
 @MainActor @Observable
 final class PickerModel {
     var session: PickerSession?
+    /// The apps the links came from, without repeats.
+    var openers: [Opener] = []
+
+    func add(_ new: [Opener?]) {
+        for opener in new.compactMap(\.self) where !openers.contains(where: { $0.bundleIds == opener.bundleIds && $0.name == opener.name }) {
+            openers.append(opener)
+        }
+    }
 }
 
 /// Borderless floating panel that receives keys without activating other windows of the app.
@@ -28,7 +36,7 @@ final class PickerPanel: NSPanel {
 final class PickerController: NSObject, NSWindowDelegate {
     private let model = PickerModel()
     private var panel: PickerPanel?
-    /// Links that domain rules send to one target, waiting for more (`hold`).
+    /// Links that the rules send to one target, waiting for more (`hold`).
     private var direct = DirectOpen()
 
     /// Whether the picker is open, waiting for the user to choose.
@@ -49,11 +57,13 @@ final class PickerController: NSObject, NSWindowDelegate {
     }
 
     /// Shows the picker for `urls`, or adds them to the picker that is already open. Links that
-    /// domain rules all send to one target open there instead, without the picker (SPEC 4.1).
-    func show(urls: [URL]) {
+    /// the rules all send to one target open there instead, without the picker (SPEC 4.1).
+    /// `opener` is the app the links came from, if known.
+    func show(urls: [URL], from opener: Opener? = nil) {
         guard !urls.isEmpty else { return }
         if let panel, panel.isVisible, model.session != nil {
             model.session?.add(urls)
+            model.add([opener])
             resize(panel)
             return
         }
@@ -61,12 +71,14 @@ final class PickerController: NSObject, NSWindowDelegate {
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
         let links: [URL], catalog: CatalogState
-        switch direct.arrive(urls, discover: { TargetCatalog(environment: SystemEnvironment()).load() }) {
+        switch direct.arrive(urls, from: opener, discover: { TargetCatalog(environment: SystemEnvironment()).load() }) {
         case let .hold(number):
             hold(number)
             return
-        case let .picker(pickerLinks, pickerCatalog):
+        case let .picker(pickerLinks, openers, pickerCatalog):
             (links, catalog) = (pickerLinks, pickerCatalog)
+            model.openers = []
+            model.add(openers)
         }
 
         model.session = PickerSession(links: links, catalog: catalog, pointer: NSEvent.mouseLocation)
@@ -85,6 +97,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         Task { [weak self] in
             try? await Task.sleep(for: DirectOpen.window)
             guard let self, let held = direct.expire(number) else { return }
+            log.notice("opening \(held.links.count) link(s) in \(held.target.id, privacy: .public) without the picker")
             // As after a choice in the picker (`close`): Browserdoor doesn't stay active without a window.
             if NSApp.isActive {
                 NSApp.hide(nil)
@@ -216,6 +229,16 @@ struct PickerView: View {
     private func content(_ session: PickerSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             PickerHeader(session: session, onInput: onInput)
+            if !model.openers.isEmpty {
+                // Where the links came from, with the bundle IDs a rule can name in the tooltip.
+                Text(L("from %@", model.openers.map(\.name).joined(separator: ", ")))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 4)
+                    .help(model.openers.map(\.details).joined(separator: "\n"))
+            }
             Divider()
             if session.entries.isEmpty {
                 EmptyPicker(onInput: onInput)

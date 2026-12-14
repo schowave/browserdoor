@@ -90,8 +90,8 @@ public struct CatalogState {
     /// Bundle IDs of apps the user added.
     public internal(set) var extraApps: [String]
     public internal(set) var zenProfilePath: String?
-    /// Domain rules as the config has them: host as written → target ID.
-    public internal(set) var domainRules: [String: String]
+    /// The rules as the config has them, in its order (SPEC 4.1).
+    public internal(set) var rules: [Config.Rule]
     /// The config file exists but couldn't be parsed; defaults are in use and saving replaces it.
     public let configIsUnreadable: Bool
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); nil if not.
@@ -107,7 +107,7 @@ public struct CatalogState {
         defaultTarget = base.defaultTarget
         extraApps = base.extraApps ?? []
         zenProfilePath = base.zen?.profilePath
-        domainRules = base.domainRules ?? [:]
+        rules = base.rules ?? []
     }
 
     /// The config these edits amount to.
@@ -117,7 +117,7 @@ public struct CatalogState {
         config.defaultTarget = defaultTarget
         config.extraApps = extraApps
         config.zen = zenProfilePath.map { Config.Zen(profilePath: $0) }
-        config.domainRules = domainRules.isEmpty ? nil : domainRules
+        config.rules = rules.isEmpty ? nil : rules
         return config
     }
 
@@ -160,15 +160,16 @@ public struct CatalogState {
                    uniquingKeysWith: { first, _ in first })
     }
 
-    /// The target that opens `links` without the picker (SPEC 4.1): the one the domain rules
-    /// send every link to, if it is discovered (hidden or not). Nil means the picker shows: no
-    /// rules, a link without one, rules to different targets, or a target that isn't there.
-    public func directTarget(for links: [URL]) -> Target? {
-        guard !domainRules.isEmpty, !links.isEmpty else { return nil }
-        let lookup = ruleLookup
+    /// The target that opens `links` without the picker (SPEC 4.1): the one the rules send every
+    /// link to, if it is discovered (hidden or not). `openers[i]` is the app `links[i]` came from,
+    /// if known. Nil means the picker shows: no rules, a link no rule fits, rules to different
+    /// targets, or a target that isn't there.
+    public func directTarget(for links: [URL], openers: [Opener?] = []) -> Target? {
+        guard !rules.isEmpty, !links.isEmpty else { return nil }
         var id: String?
-        for link in links {
-            guard let host = DomainRules.host(of: link), let target = lookup[host], id == nil || id == target else {
+        for (index, link) in links.enumerated() {
+            let opener = openers.indices.contains(index) ? openers[index] : nil
+            guard let target = rules.target(for: link, from: opener), id == nil || id == target else {
                 return nil
             }
             id = target
@@ -176,24 +177,12 @@ public struct CatalogState {
         return id.flatMap { id in targets.first { $0.id == id } }
     }
 
-    /// Normalized host → target ID. Of keys for the same host, the first in sorted order wins.
-    private var ruleLookup: [String: String] {
-        var lookup: [String: String] = [:]
-        for key in domainRules.keys.sorted(by: DomainRules.precedes) {
-            if let host = DomainRules.normalize(key), lookup[host] == nil {
-                lookup[host] = domainRules[key]
-            }
+    /// The rules for the settings, in the config's order.
+    public var ruleRows: [RuleRow] {
+        rules.enumerated().map { index, rule in
+            RuleRow(index: index, app: rule.app, host: rule.host, targetID: rule.target,
+                    targetName: rows.first { $0.id == rule.target }?.displayName, canMatch: rule.canMatch)
         }
-        return lookup
-    }
-
-    /// The domain rules for the settings, sorted by host as written.
-    public var domainRuleRows: [DomainRuleRow] {
-        domainRules.map { host, id in
-            DomainRuleRow(host: host, targetID: id, targetName: rows.first { $0.id == id }?.displayName,
-                          isHost: DomainRules.normalize(host) != nil)
-        }
-        .sorted { DomainRules.precedes($0.host, $1.host) }
     }
 }
 
@@ -276,20 +265,41 @@ public extension CatalogState {
         zenProfilePath = path.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Sends links to the host `input` names (a host, or a pasted URL) to target `id`. The
-    /// rule replaces any other for the same host. Input that names no host changes nothing.
-    /// - Returns: the host, or nil if `input` was refused.
+    /// Sends links from `app` (a bundle ID; nil for any app) to the host `host` names (a host or
+    /// a pasted URL; nil or empty for any host) to target `id`. The rule takes the place of one
+    /// for the same app and host, else it is added at the end. A rule needs an app or a host;
+    /// a host that isn't one is refused.
+    /// - Returns: the rule's index in `rules`, or nil if refused (nothing changes).
     @discardableResult
-    mutating func setDomainRule(_ input: String, target id: String) -> String? {
-        guard let host = DomainRules.normalize(input) else { return nil }
-        domainRules = domainRules.filter { DomainRules.normalize($0.key) != host }
-        domainRules[host] = id
-        return host
+    mutating func setRule(app: String?, host input: String?, target id: String) -> Int? {
+        let app = app.flatMap { $0.isEmpty ? nil : $0 }
+        let typed = input?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let host = typed.isEmpty ? nil : DomainRules.normalize(typed)
+        guard typed.isEmpty || host != nil, app != nil || host != nil else { return nil }
+        let rule = Config.Rule(app: app, host: host, target: id)
+        let same = { (other: Config.Rule) in
+            other.app?.lowercased() == app?.lowercased() && other.host.flatMap(DomainRules.normalize) == host
+                && (other.host == nil) == (host == nil)
+        }
+        guard let first = rules.firstIndex(where: same) else {
+            rules.append(rule)
+            return rules.count - 1
+        }
+        rules[first] = rule
+        rules = rules.enumerated().filter { $0.offset == first || !same($0.element) }.map(\.element)
+        return rules.firstIndex(of: rule)
     }
 
-    /// Removes the rule with this host, as `domainRuleRows` lists it.
-    mutating func removeDomainRule(_ host: String) {
-        domainRules[host] = nil
+    /// Sends the rule at `index` (as `ruleRows` lists it) to another target, keeping it as written.
+    mutating func setRuleTarget(at index: Int, to id: String) {
+        guard rules.indices.contains(index) else { return }
+        rules[index].target = id
+    }
+
+    /// Removes the rule at `index`, as `ruleRows` lists it.
+    mutating func removeRule(at index: Int) {
+        guard rules.indices.contains(index) else { return }
+        rules.remove(at: index)
     }
 
     private mutating func edit(_ id: String, _ change: (inout TargetSetting) -> Void) {
@@ -298,19 +308,23 @@ public extension CatalogState {
     }
 }
 
-/// One domain rule as the settings list it.
-public struct DomainRuleRow: Equatable, Sendable, Identifiable {
-    /// The host as the config has it.
-    public var host: String
+/// One rule as the settings list it.
+public struct RuleRow: Equatable, Sendable, Identifiable {
+    /// Its place in `CatalogState.rules`.
+    public var index: Int
+    /// The bundle ID of the app it is for; nil for any app.
+    public var app: String?
+    /// The host as the config has it; nil for any host.
+    public var host: String?
     public var targetID: String
     /// The target's name as the picker shows it; nil if the target isn't discovered right now.
     public var targetName: String?
-    /// False for a key written by hand that is no host (`*.example.com`): it matches no link,
-    /// and the settings can only remove it.
-    public var isHost: Bool
+    /// False for a rule written by hand that matches no link (`*.example.com`, neither app nor
+    /// host): the settings can only remove it.
+    public var canMatch: Bool
 
-    public var id: String {
-        host
+    public var id: Int {
+        index
     }
 }
 

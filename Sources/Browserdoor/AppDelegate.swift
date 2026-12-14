@@ -48,12 +48,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Both URL clicks (http/https) and opened files (.html, .webloc) arrive here.
+    /// The Apple Event that brought them names the app they came from (`OpenerLookup`).
     func application(_: NSApplication, open urls: [URL]) {
+        let opener = OpenerLookup.currentOpener()
+        log.notice("\(urls.count) link(s) from \(opener?.details ?? "an unknown sender", privacy: .public)")
         let links = Links.opener.links(from: urls)
         if links.count < urls.count {
             log.notice("ignored \(urls.count - links.count) item(s) that aren't allowed links")
         }
-        picker.show(urls: links)
+        picker.show(urls: links, from: opener)
     }
 
     // MARK: Onboarding
