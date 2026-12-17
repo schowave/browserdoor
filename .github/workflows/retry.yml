@@ -29,7 +29,7 @@ jobs:
           messages="$(for job in $jobs; do
             gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message'
           done)"
-          if printf '%s\n' "$messages" | grep -qE 'not acquired by Runner|lost communication with the server|runner has received a shutdown signal'; then
+          if grep -qE 'not acquired by Runner|lost communication with the server|runner has received a shutdown signal' <<<"$messages"; then
             echo "::notice::No runner for run $RUN; starting its failed jobs again"
             gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
           else
