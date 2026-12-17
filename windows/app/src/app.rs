@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 
-use browserdoor_core::{TargetCatalog, listing, url_policy};
+use browserdoor_core::{Opener, TargetCatalog, listing, url_policy};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -17,6 +17,9 @@ pub struct Launch {
     pub background: bool,
     /// `--quit`: the resident instance should end (uninstall, update).
     pub quit: bool,
+    /// The app that opened the links (this launch's parent), if known; for rules (SPEC 4.1).
+    #[serde(default)]
+    pub opener: Option<Opener>,
 }
 
 pub struct AppState {
@@ -25,6 +28,10 @@ pub struct AppState {
     pub prefs: Mutex<prefs::Prefs>,
     pub update: Mutex<updates::Status>,
     pub icons: icons::IconCache,
+    /// The apps links came from lately, newest first: the Rules pane offers them.
+    pub recent_openers: Mutex<Vec<Opener>>,
+    /// Programs picked with "Choose Program…" in the Rules pane, offered from then on.
+    pub chosen_rule_apps: Mutex<Vec<String>>,
 }
 
 pub fn main() {
@@ -45,11 +52,9 @@ pub fn main() {
         return;
     }
 
-    let launch = Launch {
-        links: args.iter().filter_map(|a| url_policy::link_from_argument(a)).collect(),
-        background: flag("--background"),
-        quit: flag("--quit"),
-    };
+    let links: Vec<String> = args.iter().filter_map(|a| url_policy::link_from_argument(a)).collect();
+    let opener = if links.is_empty() { None } else { system::opener() };
+    let launch = Launch { links, background: flag("--background"), quit: flag("--quit"), opener };
     let Some(server) = ipc::claim(&launch) else { return };
     if launch.quit {
         return;
@@ -71,6 +76,8 @@ fn run(server: ipc::Server, first: Launch) {
         prefs: Mutex::new(prefs),
         update: Mutex::new(updates::Status::Idle),
         icons: icons::IconCache::default(),
+        recent_openers: Mutex::new(Vec::new()),
+        chosen_rule_apps: Mutex::new(Vec::new()),
     };
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -88,8 +95,11 @@ fn run(server: ipc::Server, first: Launch) {
             settings::settings_move_row,
             settings::settings_add_extra_app,
             settings::settings_remove_extra_app,
-            settings::settings_set_domain_rule,
-            settings::settings_remove_domain_rule,
+            settings::settings_set_rule,
+            settings::settings_edit_rule,
+            settings::settings_set_rule_target,
+            settings::settings_remove_rule,
+            settings::settings_pick_rule_app,
             settings::settings_set_zen_profile,
             settings::settings_turn_off_little_zen,
             settings::settings_pick_zen_profile,
@@ -166,7 +176,7 @@ fn startup(app: &AppHandle) {
     }
 }
 
-/// A launch that reached the resident instance: links open the picker (or the target domain rules
+/// A launch that reached the resident instance: links open the picker (or the target the rules
 /// send them to, SPEC 4.1), a plain start shows the settings (SPEC 6.3), `--quit` ends it.
 pub fn handle_launch(app: &AppHandle, launch: Launch) {
     if launch.quit {
@@ -174,8 +184,26 @@ pub fn handle_launch(app: &AppHandle, launch: Launch) {
         return;
     }
     if !launch.links.is_empty() {
-        picker::present(app, launch.links);
+        if let Some(opener) = &launch.opener {
+            system::log(&format!(
+                "{} link(s) from {} ({})",
+                launch.links.len(),
+                opener.name,
+                opener.app_ids.join(", ")
+            ));
+            remember_opener(app, opener.clone());
+        }
+        picker::present(app, launch.links, launch.opener);
     } else if !launch.background {
         settings::show(app, None);
     }
+}
+
+/// Keeps the last few apps links came from, newest first, each once.
+fn remember_opener(app: &AppHandle, opener: Opener) {
+    let state = app.state::<AppState>();
+    let mut recent = state.recent_openers.lock().unwrap_or_else(|e| e.into_inner());
+    recent.retain(|o| !o.app_ids.iter().any(|id| opener.app_ids.iter().any(|new| new.eq_ignore_ascii_case(id))));
+    recent.insert(0, opener);
+    recent.truncate(8);
 }

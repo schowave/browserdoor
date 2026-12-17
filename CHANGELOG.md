@@ -2,6 +2,12 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## Unreleased
+
+- Rules can now be for the app a link came from: links from that app, or from that app to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other apps' Microsoft links still show the picker. The picker shows which app a link came from ("from 1Password").
+- The Domains pane is now **Rules**: each rule has an app ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards.
+- `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. Going back to 0.9.0 after that loses them (it doesn't know `rules`).
+
 ## v0.9.0 – 2026-12-10
 
 - Domain rules: links to a host you list, such as your company's VPN portal, open straight in the target you chose for it, without the picker. Add them in the new Domains pane of the settings (or as `domainRules` in `config.json`). A rule covers exactly one host; if links arrive together with others that go elsewhere, or the target is gone, the picker shows as before. Without rules nothing changes.

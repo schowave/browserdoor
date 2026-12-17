@@ -1,0 +1,46 @@
+{
+  "about": "Rules (SPEC 4.1), for both apps' tests. migrate: a config with the domainRules of 0.9.0 and no rules, and the rules it is read as. match: the target the rules send one link to when an app with these IDs opened it (opener null: unknown), or null for the picker. App IDs are compared ignoring case; hosts as in domain-rules/cases.json.",
+  "migrate": [
+    { "domainRules": {}, "rules": [] },
+    {
+      "domainRules": { "vpn.example.com": "a", "VPN.example.com": "b", "*.example.com": "a", "mail.example.com": "b" },
+      "rules": [
+        { "host": "*.example.com", "target": "a" },
+        { "host": "VPN.example.com", "target": "b" },
+        { "host": "mail.example.com", "target": "b" },
+        { "host": "vpn.example.com", "target": "a" }
+      ]
+    }
+  ],
+  "match": [
+    {
+      "rules": [
+        { "host": "login.example.com", "target": "a" },
+        { "app": "com.example.vault", "target": "b" },
+        { "app": "com.example.vault", "host": "login.example.com", "target": "c" }
+      ],
+      "cases": [
+        { "link": "https://login.example.com/x", "opener": ["com.example.vault"], "target": "c" },
+        { "link": "https://login.example.com/x", "opener": ["com.example.vault.helper", "COM.EXAMPLE.VAULT"], "target": "c" },
+        { "link": "https://other.example.com/", "opener": ["com.example.vault"], "target": "b" },
+        { "link": "https://login.example.com/x", "opener": ["com.example.chat"], "target": "a" },
+        { "link": "https://login.example.com/x", "opener": null, "target": "a" },
+        { "link": "https://other.example.com/", "opener": null, "target": null },
+        { "link": "https://other.example.com/", "opener": [], "target": null }
+      ]
+    },
+    {
+      "rules": [
+        { "app": "com.example.vault", "target": "a" },
+        { "app": "com.example.vault.helper", "target": "b" },
+        { "target": "c" },
+        { "host": "*.example.com", "target": "c" }
+      ],
+      "cases": [
+        { "link": "https://example.org/", "opener": ["com.example.vault.helper", "com.example.vault"], "target": "a" },
+        { "link": "https://example.org/", "opener": ["com.example.vault.helper"], "target": "b" },
+        { "link": "https://a.example.com/", "opener": null, "target": null }
+      ]
+    }
+  ]
+}

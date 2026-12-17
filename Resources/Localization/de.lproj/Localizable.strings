@@ -91,9 +91,20 @@
 "The settings live in this file, so you can keep it in your dotfiles." = "Die Einstellungen stehen in dieser Datei. So kannst du sie in deinen Dotfiles versionieren.";
 "config.json can't be read; saving here will replace it." = "config.json ist nicht lesbar; Änderungen hier ersetzen die Datei.";
 "Couldn't save settings: %@" = "Einstellungen konnten nicht gespeichert werden: %@";
-"Domains" = "Domains";
-"Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual." = "Links zu diesen Hosts öffnen ohne Auswahl direkt in ihrem Ziel. Eine Regel gilt für genau einen Host, www.example.com braucht also eine eigene. Kommt ein Link zusammen mit anderen, die woandershin gehen, oder fehlt das Ziel, erscheint wie gewohnt die Auswahl.";
-"No domain rules" = "Keine Domain-Regeln";
+"Rules" = "Regeln";
+"Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule." = "Links, auf die eine Regel passt, öffnen ohne Auswahl direkt in ihrem Ziel. Eine Regel gilt für Links aus einer App, zu einem Host oder beides; die genaueste gewinnt. Ein Host muss genau passen, www.example.com braucht also eine eigene Regel.";
+"No rules" = "Keine Regeln";
+"From" = "Von";
+"Any app" = "Jede App";
+"Choose App…" = "App auswählen…";
+"Host (optional)" = "Host (optional)";
+"Links from any app" = "Links aus jeder App";
+"Any host" = "Jeder Host";
+"from %@" = "von %@";
+"A rule needs an app, a host or both." = "Eine Regel braucht eine App, einen Host oder beides.";
+"App for this rule" = "App für diese Regel";
+"Links to any host" = "Links zu jedem Host";
+"This rule matches no link. Enter a host like vpn.example.com, or choose an app." = "Diese Regel passt zu keinem Link. Gib einen Host wie vpn.example.com ein oder wähle eine App.";
 "Remove the selected rule" = "Ausgewählte Regel entfernen";
 "Host, e.g. vpn.example.com" = "Host, z. B. vpn.example.com";
 "Host" = "Host";
@@ -102,8 +113,6 @@
 "“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address." = "„%@“ ist kein Hostname. Gib einen wie vpn.example.com ein, ohne * und ohne IP-Adresse.";
 "Target for %@" = "Ziel für %@";
 "Not found" = "Nicht gefunden";
-"Not a host name" = "Kein Hostname";
-"This rule matches no link. Remove it and add the host again." = "Diese Regel passt zu keinem Link. Entferne sie und füge den Host neu hinzu.";
 
 /* Updates */
 "Browserdoor is up to date" = "Browserdoor ist aktuell";

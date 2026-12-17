@@ -60,20 +60,28 @@ const de: Record<string, string> = {
   "Zen opens links from other apps in Little Zen, so they don't go to the space you pick.":
     "Zen öffnet Links aus anderen Apps in Little Zen, deshalb landen sie nicht im gewählten Space.",
   "Turn Off Little Zen…": "Little Zen ausschalten…",
-  "Domains": "Domains",
-  "Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual.":
-    "Links zu diesen Hosts öffnen ohne Picker direkt in ihrem Ziel. Eine Regel gilt für genau einen Host, www.example.com braucht also eine eigene. Kommt ein Link zusammen mit anderen, die woandershin gehen, oder fehlt das Ziel, erscheint wie gewohnt der Picker.",
-  "No domain rules": "Keine Domain-Regeln",
+  "Rules": "Regeln",
+  "Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule.":
+    "Links, auf die eine Regel passt, öffnen ohne Picker direkt in ihrem Ziel. Eine Regel gilt für Links aus einer App, zu einem Host oder beides; die genaueste gewinnt. Ein Host muss genau passen, www.example.com braucht also eine eigene Regel.",
+  "No rules": "Keine Regeln",
+  "From": "Von",
+  "Any app": "Jede App",
+  "Any host": "Jeder Host",
+  "Choose Program…": "Programm auswählen…",
+  "Host (optional)": "Host (optional)",
+  "App for rule {n}": "App für Regel {n}",
+  "Host for rule {n}": "Host für Regel {n}",
+  "Target for rule {n}": "Ziel für Regel {n}",
+  "Remove rule {n}": "Regel {n} entfernen",
+  "A rule needs an app, a host or both.": "Eine Regel braucht eine App, einen Host oder beides.",
+  "This rule matches no link. Enter a host like vpn.example.com, or choose an app.":
+    "Diese Regel passt zu keinem Link. Gib einen Host wie vpn.example.com ein oder wähle eine App.",
+  "from {apps}": "von {apps}",
   "Host, e.g. vpn.example.com": "Host, z. B. vpn.example.com",
   "Host": "Host",
   "Target": "Ziel",
-  "Target for {domain}": "Ziel für {domain}",
   "Add": "Hinzufügen",
-  "Remove {domain}": "{domain} entfernen",
   "Not found": "Nicht gefunden",
-  "Not a host name": "Kein Hostname",
-  "This rule matches no link. Remove it and add the host again.":
-    "Diese Regel passt zu keinem Link. Entferne sie und füge den Host neu hinzu.",
   "“{input}” isn't a host name. Enter one like vpn.example.com, without * or an IP address.":
     "„{input}“ ist kein Hostname. Gib einen wie vpn.example.com ein, ohne * und ohne IP-Adresse.",
 };

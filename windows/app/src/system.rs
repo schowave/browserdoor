@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 
-use browserdoor_core::{BrowserEnvironment, ExeInfo, LaunchCommand, LaunchPort, RegisteredApp, paths};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT};
+use browserdoor_core::{BrowserEnvironment, ExeInfo, LaunchCommand, LaunchPort, Opener, RegisteredApp, paths};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
@@ -14,8 +14,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -164,11 +164,67 @@ impl BrowserEnvironment for WinEnv {
         if !std::path::Path::new(exe).is_file() {
             return None;
         }
-        let name = file_description(exe).unwrap_or_else(|| {
-            let file = paths::file_name(exe);
-            file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file).to_string()
-        });
-        Some(ExeInfo { name })
+        Some(ExeInfo { name: exe_name(exe) })
+    }
+}
+
+/// The name of a program: its `FileDescription` (else `ProductName`), else its file name without `.exe`.
+pub fn exe_name(exe: &str) -> String {
+    file_description(exe).unwrap_or_else(|| {
+        let file = paths::file_name(exe);
+        file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file).to_string()
+    })
+}
+
+/// The app that opened the links this launch brought (SPEC 4.1, Windows): an app opens a link by
+/// starting the default browser, so it is this process's parent, by its `.exe` path. None if the
+/// parent is gone, its path can't be read, or its PID was reused (it started after this process).
+pub fn opener() -> Option<Opener> {
+    let me = std::process::id();
+    let parent = parent_pid(me)?;
+    if started_at(parent)? > started_at(me)? {
+        return None;
+    }
+    let exe = image_path(parent)?;
+    Some(Opener { name: exe_name(&exe), app_ids: vec![exe] })
+}
+
+fn parent_pid(pid: u32) -> Option<u32> {
+    // SAFETY: snapshot handle is closed below; entries are plain structs.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = None;
+        let mut ok = Process32FirstW(snap, &mut entry);
+        while ok != 0 {
+            if entry.th32ProcessID == pid {
+                found = Some(entry.th32ParentProcessID).filter(|&p| p != 0);
+                break;
+            }
+            ok = Process32NextW(snap, &mut entry);
+        }
+        CloseHandle(snap);
+        found
+    }
+}
+
+/// When a process started, as a FILETIME count.
+fn started_at(pid: u32) -> Option<u64> {
+    // SAFETY: handle closed below; the FILETIMEs are plain out parameters.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut times: [FILETIME; 4] = std::mem::zeroed();
+        let [created, exited, kernel, user] = &mut times;
+        let ok = GetProcessTimes(h, created, exited, kernel, user);
+        CloseHandle(h);
+        (ok != 0).then(|| ((times[0].dwHighDateTime as u64) << 32) | times[0].dwLowDateTime as u64)
     }
 }
 

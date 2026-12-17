@@ -1,6 +1,6 @@
 import Foundation
 
-/// A direct open (SPEC 4.1): links the domain rules send to one target, held for `window` so
+/// A direct open (SPEC 4.1): links the rules send to one target, held for `window` so
 /// links that follow join them before they open. The app feeds it links that arrive while no
 /// picker is open, starts a timer for each hold and opens what `expire` hands back.
 public struct DirectOpen {
@@ -12,6 +12,8 @@ public struct DirectOpen {
         public let number: UInt64
         public let links: [URL]
         public let target: Target
+        /// The app each link came from (if known), by index.
+        public let openers: [Opener?]
         /// The catalog the links were matched against, so links that follow don't discover again.
         let catalog: CatalogState
     }
@@ -21,7 +23,8 @@ public struct DirectOpen {
         /// Start a timer for `window`, then call `expire(number)`.
         case hold(number: UInt64)
         /// Show the picker with these links (held ones first) and this catalog.
-        case picker(links: [URL], catalog: CatalogState)
+        /// `openers` are the apps they came from, by index.
+        case picker(links: [URL], openers: [Opener?], catalog: CatalogState)
     }
 
     public private(set) var held: Held?
@@ -31,15 +34,17 @@ public struct DirectOpen {
 
     /// Links arrived while no picker is open. Held links join them, ahead of them, and the rules
     /// decide again for all; `discover` runs only when nothing is held.
-    public mutating func arrive(_ urls: [URL], discover: () -> CatalogState) -> Decision {
+    /// `opener` is the app the links came from, if known.
+    public mutating func arrive(_ urls: [URL], from opener: Opener? = nil, discover: () -> CatalogState) -> Decision {
         let joined = held.take()
         let links = (joined?.links ?? []) + urls
+        let openers = (joined?.openers ?? []) + Array(repeating: opener, count: urls.count)
         let catalog = joined?.catalog ?? discover()
-        guard let target = catalog.directTarget(for: links) else {
-            return .picker(links: links, catalog: catalog)
+        guard let target = catalog.directTarget(for: links, openers: openers) else {
+            return .picker(links: links, openers: openers, catalog: catalog)
         }
         holds += 1
-        held = Held(number: holds, links: links, target: target, catalog: catalog)
+        held = Held(number: holds, links: links, target: target, openers: openers, catalog: catalog)
         return .hold(number: holds)
     }
 

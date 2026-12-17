@@ -1,7 +1,7 @@
-//! The settings window (SPEC 6.3, Windows): General, Targets, Domains, Advanced. Every edit goes
+//! The settings window (SPEC 6.3, Windows): General, Targets, Rules, Advanced. Every edit goes
 //! through the target catalog and is saved at once.
 
-use browserdoor_core::{CatalogState, TargetCatalog, domain_rules};
+use browserdoor_core::{CatalogState, TargetCatalog};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -155,27 +155,65 @@ pub fn settings_remove_extra_app(app: AppHandle, exe: String) -> SettingsView {
 }
 
 #[derive(Serialize)]
-pub struct DomainRuleResult {
+pub struct RuleResult {
     view: SettingsView,
-    /// The host the rule is for; None if the input names no host (then nothing changed).
-    domain: Option<String>,
+    /// The rule's index afterwards; None if refused (then nothing changed or was saved).
+    index: Option<usize>,
 }
 
-/// Sends links to the host `domain` names (a host, or a pasted link) to `target`, in place of any
-/// rule for that host (SPEC 4.1). Input that names no host changes and saves nothing.
-#[tauri::command]
-pub fn settings_set_domain_rule(app: AppHandle, domain: String, target: String) -> DomainRuleResult {
-    if domain_rules::normalize(&domain).is_none() {
-        return DomainRuleResult { view: view(&app, None), domain: None };
+/// Applies a rule edit that may be refused; saves only if it wasn't.
+fn rule_edit(app: &AppHandle, f: impl FnOnce(&mut CatalogState) -> Option<usize>) -> RuleResult {
+    let mut edited = with_catalog(app, |c| c.clone());
+    match f(&mut edited) {
+        Some(index) => RuleResult { view: edit(app, |c| *c = edited), index: Some(index) },
+        None => RuleResult { view: view(app, None), index: None },
     }
-    let mut host = None;
-    let view = edit(&app, |c| host = c.set_domain_rule(&domain, &target));
-    DomainRuleResult { view, domain: host }
+}
+
+/// Sends links from `app` (an `.exe` path; None for any app) to the host `host` names (a host, or a
+/// pasted link; empty for any host) to `target`, in place of any rule for the same app and host
+/// (SPEC 4.1).
+#[tauri::command]
+pub fn settings_set_rule(app: AppHandle, rule_app: Option<String>, host: String, target: String) -> RuleResult {
+    rule_edit(&app, |c| c.set_rule(rule_app.as_deref(), &host, &target))
+}
+
+/// Changes the app and host of the rule at `index`, keeping its target.
+#[tauri::command]
+pub fn settings_edit_rule(app: AppHandle, index: usize, rule_app: Option<String>, host: String) -> RuleResult {
+    rule_edit(&app, |c| c.edit_rule(index, rule_app.as_deref(), &host))
 }
 
 #[tauri::command]
-pub fn settings_remove_domain_rule(app: AppHandle, domain: String) -> SettingsView {
-    edit(&app, |c| c.remove_domain_rule(&domain))
+pub fn settings_set_rule_target(app: AppHandle, index: usize, target: String) -> SettingsView {
+    edit(&app, |c| c.set_rule_target(index, &target))
+}
+
+#[tauri::command]
+pub fn settings_remove_rule(app: AppHandle, index: usize) -> SettingsView {
+    edit(&app, |c| c.remove_rule(index))
+}
+
+#[derive(Serialize)]
+pub struct PickedApp {
+    view: SettingsView,
+    /// The program's path; None if cancelled.
+    app: Option<String>,
+}
+
+/// "Choose Program…" in the Rules pane: an `.exe` a rule can be for, offered from then on.
+#[tauri::command]
+pub async fn settings_pick_rule_app(app: AppHandle) -> PickedApp {
+    let picked = app.dialog().file().add_filter("Programs", &["exe"]).blocking_pick_file();
+    let exe = picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string());
+    if let Some(exe) = &exe {
+        let state = app.state::<AppState>();
+        let mut chosen = state.chosen_rule_apps.lock().unwrap_or_else(|e| e.into_inner());
+        if !chosen.iter().any(|c| c.eq_ignore_ascii_case(exe)) {
+            chosen.push(exe.clone());
+        }
+    }
+    PickedApp { view: view(&app, None), app: exe }
 }
 
 #[tauri::command]
