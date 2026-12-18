@@ -35,15 +35,31 @@ final class SettingsModel {
         }
     }
 
+    /// When the targets were last discovered; coming back to the front right after doesn't
+    /// discover again.
+    @ObservationIgnored private var loadedAt = Date.distantPast
+
     func reload() {
-        state = catalog.load()
-        if let selected = domainSelection, state.domainRules[selected] == nil {
-            domainSelection = nil
-        }
+        reloadTargets()
         configError = state.configIsUnreadable ? L("config.json can't be read; saving here will replace it.") : nil
         isDefaultBrowser = DefaultBrowser.isBrowserdoor
         launchesAtLogin = CurrentInstallation.shared.launchesAtLogin
         loginItemError = nil
+    }
+
+    /// Back in front while browsers were refused: discover again to show whether access was
+    /// allowed meanwhile (SPEC 3.7). Errors on screen stay.
+    func recheckAccess() {
+        guard !state.browsersWithoutAccess.isEmpty, Date().timeIntervalSince(loadedAt) > 1 else { return }
+        reloadTargets()
+    }
+
+    private func reloadTargets() {
+        state = catalog.load()
+        loadedAt = Date()
+        if let selected = domainSelection, state.domainRules[selected] == nil {
+            domainSelection = nil
+        }
     }
 
     /// Sets Zen's default route for external links to the most recent space, after asking
@@ -73,6 +89,9 @@ final class SettingsModel {
         do {
             try catalog.turnOffLittleZen(littleZen)
             reload()
+        } catch CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission {
+            // Zen's data is refused (SPEC 3.7): the warning came from the last copy.
+            configError = L("Browserdoor may not change Zen's setting until you allow access to Zen's data (Allow Access…).")
         } catch {
             configError = L("Couldn't change Zen's setting: %@", error.localizedDescription)
         }
@@ -292,8 +311,7 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         // Back from System Settings: show whether access to browser data was allowed (SPEC 3.7).
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.model.state.browsersWithoutAccess.isEmpty else { return }
-                self.model.reload()
+                self?.model.recheckAccess()
             }
         }
         for name in [NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {

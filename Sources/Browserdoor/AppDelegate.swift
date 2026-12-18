@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             legacyLoginItem: SMAppServiceLoginItem(),
             port: SystemStartupPort()
         ).run()
+        BrowserDataAccess.holdReadsIfDue()
         StatusMenu.shared.openLinks = { [picker] links in picker.show(urls: links) }
         StatusMenu.shared.install()
         setUpMainMenu()

@@ -142,3 +142,4 @@
 "No access to the profiles of %@. Fix in Settings…" = "Kein Zugriff auf die Profile von %@. In den Einstellungen beheben…";
 "Browserdoor may not read the profiles of %@. macOS asks once per browser; allow it in System Settings." = "Browserdoor darf die Profile von %@ nicht lesen. macOS fragt einmal pro Browser; erlaube es in den Systemeinstellungen.";
 "Allow Access…" = "Zugriff erlauben…";
+"Browserdoor may not change Zen's setting until you allow access to Zen's data (Allow Access…)." = "Browserdoor darf Zens Einstellung erst ändern, wenn du den Zugriff auf Zens Daten erlaubst (Zugriff erlauben…).";

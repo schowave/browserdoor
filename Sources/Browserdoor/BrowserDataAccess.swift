@@ -4,12 +4,13 @@ import CryptoKit
 
 extension SystemEnvironment {
     /// The environment discovery runs in: browser data through `BrowserDataCache` (SPEC 3.7).
-    /// `waits` lets a read wait for the user's answer to macOS; otherwise it waits briefly and
-    /// uses the last copy, so a link never waits behind macOS's question.
+    /// `waits` lets a read wait for the user's answer to macOS; otherwise one discovery waits at
+    /// most `BrowserDataCache.patience` in all and then uses the last copies, so a link never
+    /// waits behind macOS's question.
     static func forDiscovery(waits: Bool = false) -> BrowserDataEnvironment {
         BrowserDataEnvironment(
             base: SystemEnvironment(),
-            store: BrowserDataCache.Reader(cache: .shared, patience: waits ? nil : .milliseconds(500))
+            store: BrowserDataCache.Reader(cache: .shared, deadline: waits ? nil : .now() + BrowserDataCache.patience)
         )
     }
 }
@@ -23,8 +24,15 @@ final class BrowserDataCache: @unchecked Sendable {
             .appendingPathComponent("Browser Data", isDirectory: true)
     )
 
-    /// A copy that changed is written again at most this often: it only stands in while macOS
-    /// refuses, and Zen's session file (megabytes) changes with every tab.
+    /// How long one discovery that doesn't wait for macOS may spend waiting for files in all.
+    static let patience: DispatchTimeInterval = .milliseconds(500)
+    /// After that, how long a single read may still take (a file that isn't held up by macOS
+    /// reads in a few milliseconds).
+    static let lastChance: DispatchTimeInterval = .milliseconds(20)
+    /// A larger copy that changed is written again at most every `rewriteInterval`: it only
+    /// stands in while macOS refuses, and Zen's session file (megabytes) changes with every
+    /// tab. Smaller files (a profile group database and its WAL) always stay current together.
+    static let throttledSize = 1 << 20
     static let rewriteInterval: TimeInterval = 10 * 60
 
     let directory: URL
@@ -32,20 +40,29 @@ final class BrowserDataCache: @unchecked Sendable {
     /// Digest and time of the copy last written, per file (queue only).
     private var written: [String: (digest: SHA256.Digest, at: Date)] = [:]
     private let lock = NSLock()
-    /// Files whose read is still waiting (macOS asks the user); no second read starts.
-    private var reading: Set<URL> = []
+    /// Reads still under way per file (macOS asks the user); a discovery that doesn't wait
+    /// starts no second one.
+    private var reading: [URL: Int] = [:]
+    /// While the explanation is due or showing, a discovery that doesn't wait reads no browser
+    /// data at all, so macOS's questions come only after it (SPEC 3.7).
+    private var held = false
 
     init(directory: URL) {
         self.directory = directory
     }
 
-    /// Reads with a limit on the wait; `patience` nil waits as long as it takes.
+    var holdsReads: Bool {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
+
+    /// Reads for one discovery; `deadline` nil waits as long as it takes.
     struct Reader: BrowserDataStore {
         var cache: BrowserDataCache
-        var patience: DispatchTimeInterval?
+        var deadline: DispatchTime?
 
         func read(_ file: URL) -> FileRead {
-            cache.read(file, patience: patience)
+            cache.read(file, deadline: deadline)
         }
 
         func lastCopy(of file: URL) -> Data? {
@@ -61,9 +78,15 @@ final class BrowserDataCache: @unchecked Sendable {
         }
     }
 
-    func read(_ file: URL, patience: DispatchTimeInterval?) -> FileRead {
-        guard let patience else { return Self.readNow(file) }
-        guard lock.withLock({ reading.insert(file).inserted }) else { return .unavailable }
+    func read(_ file: URL, deadline: DispatchTime?) -> FileRead {
+        guard let deadline else {
+            begin(file)
+            defer { end(file) }
+            return Self.readNow(file)
+        }
+        let busy = lock.withLock { held || reading[file] != nil }
+        guard !busy else { return .unavailable }
+        begin(file)
 
         // The result, and whether the caller stopped waiting for it.
         final class Outcome: @unchecked Sendable {
@@ -75,7 +98,7 @@ final class BrowserDataCache: @unchecked Sendable {
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let result = Self.readNow(file)
-            lock.withLock { _ = reading.remove(file) }
+            end(file)
             let late = outcome.lock.withLock {
                 outcome.result = result
                 return outcome.abandoned
@@ -90,7 +113,7 @@ final class BrowserDataCache: @unchecked Sendable {
             }
             done.signal()
         }
-        if done.wait(timeout: .now() + patience) == .success {
+        if done.wait(timeout: max(deadline, .now() + Self.lastChance)) == .success {
             return outcome.lock.withLock { outcome.result } ?? .unavailable
         }
         return outcome.lock.withLock {
@@ -99,18 +122,32 @@ final class BrowserDataCache: @unchecked Sendable {
         }
     }
 
+    private func begin(_ file: URL) {
+        lock.withLock { reading[file, default: 0] += 1 }
+    }
+
+    private func end(_ file: URL) {
+        lock.withLock {
+            let left = (reading[file] ?? 1) - 1
+            reading[file] = left > 0 ? left : nil
+        }
+    }
+
     static func readNow(_ file: URL) -> FileRead {
         do {
             return try .data(Data(contentsOf: file))
         } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
             return .missing
-        } catch CocoaError.fileReadNoPermission {
-            return .denied
         } catch {
-            if (error as NSError).underlyingErrors.contains(where: { ($0 as NSError).domain == NSPOSIXErrorDomain && ($0 as NSError).code == Int(EPERM) }) {
-                return .denied
+            // macOS's refusal is EPERM; EACCES is an ordinary file permission, which System
+            // Settings can't fix.
+            let posix = ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)
+                .flatMap { $0.domain == NSPOSIXErrorDomain ? $0.code : nil }
+            switch posix {
+            case Int(EPERM): return .denied
+            case Int(EACCES): return .unavailable
+            default: return (error as? CocoaError)?.code == .fileReadNoPermission ? .denied : .unavailable
             }
-            return .unavailable
         }
     }
 
@@ -123,7 +160,10 @@ final class BrowserDataCache: @unchecked Sendable {
             let digest = SHA256.hash(data: data)
             let key = file.path
             if let last = written[key] {
-                guard last.digest != digest, Date().timeIntervalSince(last.at) >= Self.rewriteInterval else { return }
+                guard last.digest != digest else { return }
+                if data.count >= Self.throttledSize, Date().timeIntervalSince(last.at) < Self.rewriteInterval {
+                    return
+                }
             } else if let stored = try? Data(contentsOf: copyURL(file)), SHA256.hash(data: stored) == digest {
                 written[key] = (digest, Date())
                 return
@@ -166,16 +206,25 @@ enum BrowserDataAccess {
             && ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
     }
 
+    /// At launch, before any link can arrive: while the explanation is due, the picker and the
+    /// settings read no browser data, so macOS's questions can't come before it.
+    static func holdReadsIfDue() {
+        if isDue {
+            BrowserDataCache.shared.holdsReads = true
+        }
+    }
+
     /// Explains which browsers' data Browserdoor reads, then reads it, waiting for each of
     /// macOS's questions. Names the browsers that stay refused and offers System Settings.
+    /// Without a browser to read it stays due, for a browser installed later.
     static func askIfDue() async {
+        defer { BrowserDataCache.shared.holdsReads = false }
         guard isDue else { return }
         let folders = Discovery(environment: SystemEnvironment()).dataFolders()
         var names: [String] = []
         for folder in folders where !names.contains(folder.name) {
             names.append(folder.name)
         }
-        UserDefaults.standard.set(true, forKey: askedKey)
         guard !names.isEmpty else { return }
 
         NSApp.activate()
@@ -184,6 +233,7 @@ enum BrowserDataAccess {
         alert.informativeText = L("To offer each profile and Zen space as a target of its own, Browserdoor reads the profile list of %@, nothing else. macOS asks once per browser; choose “Allow” there.", ListFormatter.localizedString(byJoining: names))
         alert.addButton(withTitle: L("Continue"))
         alert.runModal()
+        UserDefaults.standard.set(true, forKey: askedKey)
 
         let refused = await Task.detached {
             TargetCatalog(environment: SystemEnvironment.forDiscovery(waits: true)).load().browsersWithoutAccess
