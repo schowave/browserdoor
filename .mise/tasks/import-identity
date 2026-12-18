@@ -1,0 +1,25 @@
+#!/bin/sh
+#MISE description="CI: import the Developer ID certificate into a new keychain and print its identity"
+# Usage: import-identity <keychain>
+# Reads DEVELOPER_ID_CERT_P12 (base64 of the .p12) and DEVELOPER_ID_CERT_PASSWORD, creates
+# <keychain>, puts it first in the search list so codesign finds the identity, and prints
+# "Developer ID Application: …". Remove it afterwards: security delete-keychain <keychain>.
+set -eu
+fail() { echo "import-identity: $1" >&2; exit 1; }
+keychain="${1:?usage: import-identity <keychain>}"
+[ -n "${DEVELOPER_ID_CERT_P12:-}" ] || fail "DEVELOPER_ID_CERT_P12 is not set"
+[ -n "${DEVELOPER_ID_CERT_PASSWORD:-}" ] || fail "DEVELOPER_ID_CERT_PASSWORD is not set"
+
+password="$(uuidgen)"
+p12="$(mktemp)"
+trap 'rm -f "$p12"' EXIT
+printf '%s' "$DEVELOPER_ID_CERT_P12" | base64 --decode > "$p12"
+security create-keychain -p "$password" "$keychain"
+security set-keychain-settings -lut 3600 "$keychain"
+security unlock-keychain -p "$password" "$keychain"
+security import "$p12" -k "$keychain" -P "$DEVELOPER_ID_CERT_PASSWORD" -T /usr/bin/codesign >&2
+security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+security list-keychains -d user -s "$keychain" login.keychain-db
+identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)"
+[ -n "$identity" ] || fail "no Developer ID Application identity in DEVELOPER_ID_CERT_P12"
+printf '%s\n' "$identity"

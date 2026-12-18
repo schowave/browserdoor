@@ -1,15 +1,20 @@
 #!/bin/sh
-#MISE description="Build a Homebrew bottle: bottle <formula.rb> <root url> <out dir>"
+#MISE description="Build a Homebrew bottle: bottle <formula.rb> <root url> <out dir> [identity]"
 # Installs the formula from a throwaway local schowave/tap with --build-bottle, then writes
 # the bottle tarball (under the name its URL will use) and its JSON into <out dir>.
+# With an identity ("Developer ID Application: …") the app in the bottle is signed with it and
+# the hardened runtime instead of ad hoc: macOS then keeps what the user allowed (the browser
+# data, SPEC 3.7) across updates, as for the download build. The packed bottle is checked for it.
 # Merge the JSONs into the formula with `brew bottle --merge --write --no-commit`.
 # Replaces the local browserdoor installation: meant for CI runners.
 set -eu
-usage="usage: bottle <formula.rb> <root url> <out dir>"
+usage="usage: bottle <formula.rb> <root url> <out dir> [identity]"
 formula="$(realpath "${1:?$usage}")"
 root_url="${2:?$usage}"
 mkdir -p "${3:?$usage}"
 out="$(realpath "$3")"
+identity="${4:-}"
+fail() { echo "bottle: $1" >&2; exit 1; }
 
 tap="$(brew --repository)/Library/Taps/schowave/homebrew-tap"
 if [ -d "$tap" ]; then
@@ -20,6 +25,11 @@ brew tap-new --no-git schowave/tap
 cp "$formula" "$tap/Formula/browserdoor.rb"
 
 brew install --build-bottle --verbose schowave/tap/browserdoor
+if [ -n "$identity" ]; then
+  app="$(realpath "$(brew --prefix schowave/tap/browserdoor)/Browserdoor.app")"
+  codesign --force --sign "$identity" --options runtime --timestamp "$app"
+  codesign --verify --strict "$app"
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -28,7 +38,18 @@ for json in browserdoor--*.bottle.json; do
   # local_filename has a double dash, the URL (filename) a single one.
   local_name="$(jq -r '.[].bottle.tags[].local_filename' "$json")"
   url_name="$(jq -r '.[].bottle.tags[].filename' "$json")"
+  if [ -n "$identity" ]; then
+    # Homebrew rewrites files while bottling (relocation); the signature must survive it.
+    unpacked="$work/unpacked"
+    mkdir -p "$unpacked"
+    tar -xzf "$local_name" -C "$unpacked"
+    packed="$(find "$unpacked" -maxdepth 3 -name Browserdoor.app -type d | head -n 1)"
+    [ -n "$packed" ] || fail "$local_name has no Browserdoor.app"
+    codesign --verify --strict "$packed" || fail "the app's signature in $local_name is broken"
+    codesign -dv --verbose=2 "$packed" 2>&1 | grep -qxF "Authority=$identity" || fail "the app in $local_name isn't signed by $identity"
+    rm -rf "$unpacked"
+  fi
   mv "$local_name" "$out/$url_name"
   mv "$json" "$out/"
-  echo "bottle: $out/$url_name"
+  echo "bottle: $out/$url_name${identity:+ (signed by $identity)}"
 done

@@ -120,6 +120,8 @@ macOS 27.3 guards other apps' data: Browserdoor reads a browser's data folder (Z
 - **Last copy**: every file read is kept in `~/Library/Caches/<bundle ID>/Browser Data` (a changed copy of 1 MB or more, such as Zen's session file, is written again at most every 10 minutes; smaller ones, such as a profile group database and its WAL, stay current together). A file macOS refuses (EPERM; an ordinary file permission, EACCES, is no refusal), or that doesn't come in time because macOS is still asking, gives its last copy. One discovery waits 0.5 s in all, after that 20 ms per file, and doesn't read a file again while an earlier read of it still waits; so the targets and the rules pointing at them stay; without a copy the browser is a single entry as in 3.2–3.3. A missing file is missing and its copy is deleted. The picker and the settings never wait for macOS's question; `--list-targets` and the dialog do.
 - **Refused**: the browsers macOS refused during a discovery are named in the picker (pointing to the settings) and under Settings → Targets, with **Allow Access…** opening Privacy & Security → Files & Folders. The settings window looks again when it comes back to the front.
 
+macOS keeps the answer for an app signed with Developer ID (the download build and Homebrew bottles) across updates; an ad-hoc signature is a new app to macOS with every version (see 10.3).
+
 Windows has no such protection.
 
 ## 4. Picker
@@ -364,7 +366,7 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 ### 10.3 Homebrew formula
 
 - The formula `browserdoor` lives in the tap `schowave/homebrew-tap` under `Formula/`.
-- On macOS 15 and later users get a bottle (Apple Silicon and Intel) and need no Xcode. Otherwise the formula builds from the release tarball (`depends_on xcode: 16` for building) and calls `.mise/tasks/install` directly with `PREFIX`, `VERSION`, `SWIFT_BUILD_FLAGS=--disable-sandbox` and `BIN_APP_PATH` (the stable `opt` path for `bin/browserdoor`, which uses `open -a`).
+- On macOS 15 and later users get a bottle (Apple Silicon and Intel) and need no Xcode. The release workflow signs the bottles' app with Developer ID and the hardened runtime (`bottle <formula> <root url> <out dir> <identity>`, checked in the packed bottle), like the download build: macOS recognizes the app by team and bundle ID, so what the user allowed (3.7) survives `brew upgrade`. Built from source it is signed ad hoc, and macOS asks again after every update. Otherwise the formula builds from the release tarball (`depends_on xcode: 16` for building) and calls `.mise/tasks/install` directly with `PREFIX`, `VERSION`, `SWIFT_BUILD_FLAGS=--disable-sandbox` and `BIN_APP_PATH` (the stable `opt` path for `bin/browserdoor`, which uses `open -a`).
 - The template `packaging/homebrew/browserdoor.rb` has `@URL@`, `@VERSION@` and `@SHA256@`; `render-formula` fills them in, `check-formula` checks the result. Only the release workflow writes the `bottle do` block. The formula test also checks the app's code signature, so relocating a bottle can't damage it.
 
 ### 10.4 Homepage

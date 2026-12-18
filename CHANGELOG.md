@@ -2,6 +2,10 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## v0.10.1 – 2026-12-18
+
+- Homebrew: macOS asked again after every `brew upgrade` whether Browserdoor may read your browsers' data, because each version was a new app to macOS. The Homebrew bottles are now signed with Developer ID like the download, so macOS keeps your answer across updates. You'll be asked once more after updating to this version.
+
 ## v0.10.0 – 2026-12-18
 
 - macOS 27.3 asks before an app may read another app's data, once per browser. Browserdoor now explains first which browsers' profile lists it reads and why, then lets macOS ask, instead of the questions popping up unexplained while a link waits. A link never waits for such a question: until it's answered, or if access is refused, Browserdoor offers the profiles it read last, so your domain rules keep working. Browsers it may not read are named in the picker and under Settings → Targets, with **Allow Access…** leading to System Settings.
