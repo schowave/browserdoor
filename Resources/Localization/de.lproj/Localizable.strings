@@ -139,7 +139,10 @@
 "Until then Browserdoor offers the profiles it read last, or one entry per browser. You can allow access in System Settings under Privacy & Security → Files & Folders → Browserdoor." = "Bis dahin zeigt Browserdoor die zuletzt gelesenen Profile oder einen Eintrag pro Browser. Erlauben kannst du den Zugriff in den Systemeinstellungen unter Datenschutz & Sicherheit → Dateien & Ordner → Browserdoor.";
 "Open System Settings" = "Systemeinstellungen öffnen";
 "Not Now" = "Jetzt nicht";
-"No access to the profiles of %@. Fix in Settings…" = "Kein Zugriff auf die Profile von %@. In den Einstellungen beheben…";
 "Browserdoor may not read the profiles of %@. macOS asks once per browser; allow it in System Settings." = "Browserdoor darf die Profile von %@ nicht lesen. macOS fragt einmal pro Browser; erlaube es in den Systemeinstellungen.";
 "Allow Access…" = "Zugriff erlauben…";
 "Browserdoor may not change Zen's setting until you allow access to Zen's data (Allow Access…)." = "Browserdoor darf Zens Einstellung erst ändern, wenn du den Zugriff auf Zens Daten erlaubst (Zugriff erlauben…).";
+"No access to the profiles of %@. Ask Again…" = "Kein Zugriff auf die Profile von %@. Erneut anfragen…";
+"Ask Again…" = "Erneut anfragen…";
+"Ask Again for Browser Data…" = "Zugriff auf Browser-Daten erneut anfragen…";
+"No access to the profiles of %@" = "Kein Zugriff auf die Profile von %@";

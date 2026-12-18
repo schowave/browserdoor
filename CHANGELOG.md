@@ -2,6 +2,10 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## Unreleased
+
+- When macOS doesn't let Browserdoor read a browser's profiles, **Ask Again…** has macOS ask once more: click the notice in the picker, or use the new menu bar item "Ask Again for Browser Data…" or the button under Settings → Targets. It's also the way out after updating from 0.10.0 with Homebrew, where macOS blocked Chrome, Edge or Firefox without asking, because it still held the answers given to the old, differently signed version.
+
 ## v0.10.1 – 2026-12-18
 
 - Homebrew: macOS asked again after every `brew upgrade` whether Browserdoor may read your browsers' data, because each version was a new app to macOS. The Homebrew bottles are now signed with Developer ID like the download, so macOS keeps your answer across updates. You'll be asked once more after updating to this version.

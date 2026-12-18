@@ -201,6 +201,17 @@ enum BrowserDataAccess {
     /// The pane of System Settings that lists the folders Browserdoor may read.
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!
 
+    /// The service macOS 27.3 files the answers under, one per browser (`tccutil list`).
+    static let service = "SystemPolicyAppDataDetailed"
+
+    /// Browsers refused at the app's last discovery (picker, settings), for the menu bar menu.
+    private(set) static var refused: [String] = []
+
+    /// Records which browsers the discovery behind `state` found refused.
+    static func note(_ state: CatalogState) {
+        refused = state.browsersWithoutAccess
+    }
+
     static var isDue: Bool {
         !UserDefaults.standard.bool(forKey: askedKey)
             && ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
@@ -235,11 +246,40 @@ enum BrowserDataAccess {
         alert.runModal()
         UserDefaults.standard.set(true, forKey: askedKey)
 
-        let refused = await Task.detached {
+        await readWaiting()
+    }
+
+    /// Reads the browser data, waiting for each of macOS's questions; names the browsers that
+    /// stay refused and offers System Settings.
+    private static func readWaiting() async {
+        refused = await Task.detached {
             TargetCatalog(environment: SystemEnvironment.forDiscovery(waits: true)).load().browsersWithoutAccess
         }.value
         guard !refused.isEmpty else { return }
         showRefused(refused)
+    }
+
+    /// Forgets macOS's answers about Browserdoor's access to browser data (its own only, with
+    /// `tccutil reset`) and reads again, so macOS asks once more per browser. Needed when an
+    /// answer no longer fits Browserdoor: a refusal, or an answer given to a build signed
+    /// differently, which macOS then blocks without asking (SPEC 3.7).
+    static func askAgain() {
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", service, AppIdentity.bundleId]
+        reset.standardOutput = FileHandle.nullDevice
+        reset.standardError = FileHandle.nullDevice
+        do {
+            try reset.run()
+            reset.waitUntilExit()
+            if reset.terminationStatus != 0 {
+                log.error("tccutil reset ended with \(reset.terminationStatus)")
+            }
+        } catch {
+            log.error("tccutil reset failed: \(error.localizedDescription, privacy: .public)")
+        }
+        NSApp.activate()
+        Task { await readWaiting() }
     }
 
     /// Says which browsers' profiles Browserdoor can't read and offers System Settings.

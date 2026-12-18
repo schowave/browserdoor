@@ -56,6 +56,7 @@ final class SettingsModel {
 
     private func reloadTargets() {
         state = catalog.load()
+        BrowserDataAccess.note(state)
         loadedAt = Date()
         if let selected = domainSelection, state.domainRules[selected] == nil {
             domainSelection = nil
@@ -480,6 +481,7 @@ private struct TargetsTab: View {
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
+                    Button(L("Ask Again…")) { BrowserDataAccess.askAgain() }
                     Button(L("Allow Access…")) { BrowserDataAccess.openSystemSettings() }
                 }
             }
