@@ -8,7 +8,11 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class SettingsModel {
     /// Loaded targets plus the edits made here; saved on every change.
-    var state: CatalogState
+    var state: CatalogState {
+        // The menu bar menu shows whether browsers are refused (SPEC 3.7).
+        didSet { BrowserDataAccess.note(state) }
+    }
+
     var isDefaultBrowser = false
     var launchesAtLogin = false
     var loginItemError: String?
@@ -30,6 +34,11 @@ final class SettingsModel {
 
     init() {
         state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
+        BrowserDataAccess.note(state)
+        // After Ask Again (SPEC 3.7): show what macOS answered. Errors on screen stay.
+        NotificationCenter.default.addObserver(forName: BrowserDataAccess.didRead, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadTargets() }
+        }
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDefaultBrowser = DefaultBrowser.isBrowserdoor }
         }
@@ -56,7 +65,6 @@ final class SettingsModel {
 
     private func reloadTargets() {
         state = catalog.load()
-        BrowserDataAccess.note(state)
         loadedAt = Date()
         if let selected = domainSelection, state.domainRules[selected] == nil {
             domainSelection = nil

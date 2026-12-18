@@ -202,10 +202,14 @@ enum BrowserDataAccess {
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!
 
     /// The service macOS 27.3 files the answers under, one per browser (`tccutil list`).
-    static let service = "SystemPolicyAppDataDetailed"
+    nonisolated static let service = "SystemPolicyAppDataDetailed"
 
     /// Browsers refused at the app's last discovery (picker, settings), for the menu bar menu.
     private(set) static var refused: [String] = []
+    /// Ask Again is under way; a second one would reset the answers just given.
+    private(set) static var isAsking = false
+    /// Posted when a read that waited for macOS's questions is done; the settings reload.
+    static let didRead = Notification.Name("BrowserDataAccess.didRead")
 
     /// Records which browsers the discovery behind `state` found refused.
     static func note(_ state: CatalogState) {
@@ -255,6 +259,7 @@ enum BrowserDataAccess {
         refused = await Task.detached {
             TargetCatalog(environment: SystemEnvironment.forDiscovery(waits: true)).load().browsersWithoutAccess
         }.value
+        NotificationCenter.default.post(name: didRead, object: nil)
         guard !refused.isEmpty else { return }
         showRefused(refused)
     }
@@ -262,8 +267,26 @@ enum BrowserDataAccess {
     /// Forgets macOS's answers about Browserdoor's access to browser data (its own only, with
     /// `tccutil reset`) and reads again, so macOS asks once more per browser. Needed when an
     /// answer no longer fits Browserdoor: a refusal, or an answer given to a build signed
-    /// differently, which macOS then blocks without asking (SPEC 3.7).
-    static func askAgain() {
+    /// differently, which macOS then blocks without asking (SPEC 3.7). macOS keeps its answers
+    /// per app, not per browser, so it asks about every browser again. `then` runs once all
+    /// questions are answered (the picker shows its links again); without a window left,
+    /// Browserdoor gives the focus back.
+    static func askAgain(then: (() -> Void)? = nil) {
+        guard !isAsking else { return }
+        isAsking = true
+        NSApp.activate()
+        Task {
+            await Task.detached { resetAnswers() }.value
+            await readWaiting()
+            isAsking = false
+            then?()
+            if NSApp.isActive, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey }) {
+                NSApp.hide(nil)
+            }
+        }
+    }
+
+    private nonisolated static func resetAnswers() {
         let reset = Process()
         reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
         reset.arguments = ["reset", service, AppIdentity.bundleId]
@@ -278,8 +301,6 @@ enum BrowserDataAccess {
         } catch {
             log.error("tccutil reset failed: \(error.localizedDescription, privacy: .public)")
         }
-        NSApp.activate()
-        Task { await readWaiting() }
     }
 
     /// Says which browsers' profiles Browserdoor can't read and offers System Settings.

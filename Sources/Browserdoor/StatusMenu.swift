@@ -133,7 +133,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             makeDefault.toolTip = L("Browserdoor isn't your default browser")
             menu.addItem(makeDefault)
         }
-        if !BrowserDataAccess.refused.isEmpty {
+        if !BrowserDataAccess.refused.isEmpty, !BrowserDataAccess.isAsking {
             let names = ListFormatter.localizedString(byJoining: BrowserDataAccess.refused)
             let askAgain = item(L("Ask Again for Browser Data…"), #selector(askAgainAction))
             askAgain.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",

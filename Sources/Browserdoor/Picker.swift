@@ -158,8 +158,10 @@ final class PickerController: NSObject, NSWindowDelegate {
             model: model,
             onInput: { [weak self] input in self?.handle(input) },
             onAskAgain: { [weak self] in
+                // The links come back in the picker once macOS's questions are answered.
+                let links = self?.model.session?.links ?? []
                 self?.close(returnFocus: false)
-                BrowserDataAccess.askAgain()
+                BrowserDataAccess.askAgain { self?.show(urls: links) }
             }
         ))
         return panel
