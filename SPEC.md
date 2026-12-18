@@ -113,6 +113,15 @@ URLs reach the browsers as command-line arguments, so Browserdoor lets only `htt
 - **Opening** starts the browser directly (`CreateProcess`, detached, after `AllowSetForegroundWindow` so it may come forward): plain browsers `<exe> <url…>`, Chromium `--profile-directory=<dir>`, Firefox `-profile <dir>`, Zen `--space <uuid>` (one call per URL while Zen runs, all URLs in one call on a cold start; `--profile` as in 3.1). Zen is brought forward afterwards. "Zen runs" means a process with that image path exists; one whose path can't be read but whose name matches counts too.
 - **Incoming items** are the command-line arguments Windows passes: URLs, or paths of `.html`, `.htm` and `.xhtml` files, which become `file:` URLs. 3.5 applies unchanged.
 
+### 3.7 Access to browser data (macOS)
+
+macOS 27.3 guards other apps' data: Browserdoor reads a browser's data folder (Zen's `~/Library/Application Support/zen` and a Zen profile set in the config, a Chromium browser's data directory, Firefox's) only after the user allows it, once per browser; macOS asks the first time a file there is read and keeps the answer (System Settings → Privacy & Security → Files & Folders). The rules on top of discovery (`BrowserDataEnvironment`, macOS only):
+- **Ask with an explanation**: at the first launch, or the first launch on macOS 27.3 or later, a dialog names the installed browsers whose data Browserdoor reads and why, then reads them, waiting for each of macOS's questions. Browsers that stay refused are named, with a button to System Settings. Before that, nothing at launch reads browser data (the icons are prepared afterwards).
+- **Last copy**: every file read is kept in `~/Library/Caches/<bundle ID>/Browser Data` (a changed copy is written again at most every 10 minutes). A file macOS refuses, or that doesn't come within 0.5 s because macOS is still asking, gives its last copy, so the targets and the rules pointing at them stay; without a copy the browser is a single entry as in 3.2–3.3. A missing file is missing and its copy is deleted. The picker and the settings never wait for macOS's question; `--list-targets` and the dialog do.
+- **Refused**: the browsers macOS refused during a discovery are named in the picker (pointing to the settings) and under Settings → Targets, with **Allow Access…** opening Privacy & Security → Files & Folders. The settings window looks again when it comes back to the front.
+
+Windows has no such protection.
+
 ## 4. Picker
 
 A floating, borderless `NSPanel` at the mouse position, kept within the visible screen area (`PickerPlacement`).
@@ -272,6 +281,7 @@ After an update, Browserdoor unregisters the path it last ran from (`lsregister 
 
 1. If Browserdoor is not the default browser, a dialog asks. On consent it calls `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` for http, and macOS shows its own confirmation.
 2. Autostart is turned on (see 8.3).
+3. On macOS 27.3 or later, the dialog about the browser data (see 3.7).
 
 The default browser is tied to the bundle ID, not the path.
 
@@ -313,6 +323,7 @@ Terms: see [GLOSSARY.md](GLOSSARY.md). The logic lives in a few deep modules in 
 | Module (BrowserdoorCore) | Owns | Seam / adapter |
 |---|---|---|
 | `TargetCatalog` | Config file (incl. unreadable), Zen profile path, discovery, picker entries (derived from the rows: order, hiding, names, keys), edits (sort, rename, key, hide, default, extra apps, Zen profile, domain rules; the state changes only through these), effective keys, Little Zen (`littleZen`, `turnOffLittleZen`), the target domain rules open links in (`directTarget`), saving. `Config` is only the file format with loading, merging on save and order | `BrowserEnvironment`: `SystemEnvironment` · `FakeEnvironment` |
+| `BrowserDataEnvironment` | Discovery's reads of browser data: the last copy for a file macOS refuses or is still asking about, which browsers were refused (`CatalogState.browsersWithoutAccess`), the data folders (`Discovery.dataFolders`), see 3.7 | `BrowserDataStore`: `BrowserDataCache` · `FakeBrowserDataStore` |
 | `ZenRouting` | Whether Zen sends links from other apps to Little Zen, and its routing file with that turned off (see 3.1). `MozLz4.compress` writes it | in-process |
 | `DomainRules` | What a typed host or a key in `domainRules` stands for, and which host a link goes to (see 4.1) | in-process |
 | `DirectOpen` | Links the domain rules send to one target, held 0.3 s for links that follow: join, decide again, expire, flush on quit (see 4.1) | in-process |
@@ -326,7 +337,7 @@ Terms: see [GLOSSARY.md](GLOSSARY.md). The logic lives in a few deep modules in 
 | `TargetIcons` | Icon per target: the app icon, only Zen spaces differ (emoji → SVG → initial letter); starts the extraction once per Zen version | `ZenIconCache`, extractor: `unzip` · Fake |
 | Parsers | `MozLz4`, `ZenSpaces`, `ZenProfile`, `ChromiumProfiles`, `FirefoxProfiles`, `WeblocParser` | in-process |
 
-App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon and menu), `About`, `PickerController` (opens the links in the target domain rules send them to once no more follow, otherwise shows the session directly, runs effects), `Settings` (window, binds the edits of `CatalogState`), `UpdateChecker` (dialogs and the upgrade script; in the download build Sparkle's updater), `UpgradeWatcher` (restarts after `brew upgrade`), `IconProvider` (loads NSImages; observable, so open windows reload the Zen icons as soon as they are extracted), adapters (`SystemEnvironment`, `SystemLaunchPort`, `SystemStartupPort`, `SMAppServiceLoginItem`).
+App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon and menu), `About`, `PickerController` (opens the links in the target domain rules send them to once no more follow, otherwise shows the session directly, runs effects), `Settings` (window, binds the edits of `CatalogState`), `UpdateChecker` (dialogs and the upgrade script; in the download build Sparkle's updater), `UpgradeWatcher` (restarts after `brew upgrade`), `BrowserDataAccess` (the dialog about browser data, see 3.7), `IconProvider` (loads NSImages; observable, so open windows reload the Zen icons as soon as they are extracted), adapters (`SystemEnvironment`, `SystemLaunchPort`, `SystemStartupPort`, `SMAppServiceLoginItem`).
 
 ### 9.1 Windows
 

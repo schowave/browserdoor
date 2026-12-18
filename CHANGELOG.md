@@ -2,6 +2,11 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## Unreleased
+
+- macOS 27.3 asks before an app may read another app's data, once per browser. Browserdoor now explains first which browsers' profile lists it reads and why, then lets macOS ask, instead of the questions popping up unexplained while a link waits. A link never waits for such a question: until it's answered, or if access is refused, Browserdoor offers the profiles it read last, so your domain rules keep working. Browsers it may not read are named in the picker and under Settings → Targets, with **Allow Access…** leading to System Settings.
+- On macOS 27.3, "Open Link from Clipboard…" turned `example.com/x` into `https://example.com/x`; it's `http://example.com/x` again, as on Windows.
+
 ## v0.9.0 – 2026-12-10
 
 - Domain rules: links to a host you list, such as your company's VPN portal, open straight in the target you chose for it, without the picker. Add them in the new Domains pane of the settings (or as `domainRules` in `config.json`). A rule covers exactly one host; if links arrive together with others that go elsewhere, or the target is gone, the picker shows as before. Without rules nothing changes.

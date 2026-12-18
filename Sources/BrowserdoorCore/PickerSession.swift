@@ -37,6 +37,9 @@ public struct PickerSession: Equatable, Sendable {
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); the picker
     /// says so and points to the settings.
     public let littleZen: Bool
+    /// Browsers whose data macOS didn't let Browserdoor read (SPEC 3.7); the picker names them
+    /// and points to the settings.
+    public let browsersWithoutAccess: [String]
     /// The row `Enter` opens until the selection moves; it carries the ↩ mark.
     public let defaultRow: Int?
     /// Profile badges by target ID (see `ProfileBadge`).
@@ -47,12 +50,13 @@ public struct PickerSession: Equatable, Sendable {
     private var pointerMoved = false
 
     public init(links: [URL], entries: [PickerEntry], defaultIndex: Int?, configIsUnreadable: Bool = false,
-                littleZen: Bool = false, pointer: CGPoint? = nil)
+                littleZen: Bool = false, browsersWithoutAccess: [String] = [], pointer: CGPoint? = nil)
     {
         self.links = links
         self.entries = entries
         self.configIsUnreadable = configIsUnreadable
         self.littleZen = littleZen
+        self.browsersWithoutAccess = browsersWithoutAccess
         defaultRow = defaultIndex.flatMap { entries.indices.contains($0) ? $0 : nil }
         selection = defaultRow ?? 0
         badges = ProfileBadge.badges(for: entries.map { ($0.target, $0.label) })
@@ -63,7 +67,7 @@ public struct PickerSession: Equatable, Sendable {
         let entries = catalog.pickerEntries
         self.init(links: links, entries: entries, defaultIndex: catalog.defaultIndex(in: entries),
                   configIsUnreadable: catalog.configIsUnreadable, littleZen: catalog.littleZen != nil,
-                  pointer: pointer)
+                  browsersWithoutAccess: catalog.browsersWithoutAccess, pointer: pointer)
     }
 
     /// More links arrived while the picker is open; one choice opens them all.

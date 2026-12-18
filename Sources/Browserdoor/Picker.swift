@@ -43,7 +43,7 @@ final class PickerController: NSObject, NSWindowDelegate {
 
     /// Resolves all icons once so slow work (extracting Zen's icons) starts before the first link.
     func prewarm() {
-        for entry in TargetCatalog(environment: SystemEnvironment()).load().pickerEntries {
+        for entry in TargetCatalog(environment: SystemEnvironment.forDiscovery()).load().pickerEntries {
             _ = IconProvider.shared.icon(for: entry.target)
         }
     }
@@ -61,7 +61,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
         let links: [URL], catalog: CatalogState
-        switch direct.arrive(urls, discover: { TargetCatalog(environment: SystemEnvironment()).load() }) {
+        switch direct.arrive(urls, discover: { TargetCatalog(environment: SystemEnvironment.forDiscovery()).load() }) {
         case let .hold(number):
             hold(number)
             return
@@ -229,6 +229,17 @@ struct PickerView: View {
                 // Opens the settings on the Targets pane, which can turn Little Zen off (SPEC 3.1).
                 Button { onInput(.settingsButton) } label: {
                     Text(L("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+            }
+            if !session.browsersWithoutAccess.isEmpty {
+                // Opens the settings on the Targets pane, which leads to System Settings (SPEC 3.7).
+                Button { onInput(.settingsButton) } label: {
+                    Text(L("No access to the profiles of %@. Fix in Settings…",
+                           ListFormatter.localizedString(byJoining: session.browsersWithoutAccess)))
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.leading)

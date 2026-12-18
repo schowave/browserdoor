@@ -118,6 +118,10 @@ struct FirefoxFamily: BrowserFamily {
         FirefoxBrowser.known.map(\.bundleId)
     }
 
+    func dataFolder(bundleId: String, home: URL) -> URL? {
+        FirefoxBrowser.known.first { $0.bundleId == bundleId }?.root(home: home)
+    }
+
     /// Profiles from `profiles.ini` and profile group databases. A single profile stays a plain
     /// `app:` entry, which LaunchServices opens in whatever profile Firefox would pick itself.
     func targets(app: URL, bundleId: String, discovery: Discovery) -> [Target] {

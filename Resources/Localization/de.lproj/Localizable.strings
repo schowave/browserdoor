@@ -132,3 +132,13 @@
 "Couldn't change Zen's setting: %@" = "Zens Einstellung konnte nicht geändert werden: %@";
 "Zen opens links in Little Zen, not in the space you pick. Fix in Settings…" = "Zen öffnet Links in Little Zen, nicht im gewählten Space. In den Einstellungen beheben…";
 "Cancel" = "Abbrechen";
+"Browserdoor reads your browsers' profiles" = "Browserdoor liest die Profile deiner Browser";
+"To offer each profile and Zen space as a target of its own, Browserdoor reads the profile list of %@, nothing else. macOS asks once per browser; choose “Allow” there." = "Damit jedes Profil und jeder Zen-Space ein eigenes Ziel wird, liest Browserdoor die Profilliste von %@, sonst nichts. macOS fragt dafür einmal pro Browser; wähle dort „Erlauben“.";
+"Continue" = "Weiter";
+"No access to %@" = "Kein Zugriff auf %@";
+"Until then Browserdoor offers the profiles it read last, or one entry per browser. You can allow access in System Settings under Privacy & Security → Files & Folders → Browserdoor." = "Bis dahin zeigt Browserdoor die zuletzt gelesenen Profile oder einen Eintrag pro Browser. Erlauben kannst du den Zugriff in den Systemeinstellungen unter Datenschutz & Sicherheit → Dateien & Ordner → Browserdoor.";
+"Open System Settings" = "Systemeinstellungen öffnen";
+"Not Now" = "Jetzt nicht";
+"No access to the profiles of %@. Fix in Settings…" = "Kein Zugriff auf die Profile von %@. In den Einstellungen beheben…";
+"Browserdoor may not read the profiles of %@. macOS asks once per browser; allow it in System Settings." = "Browserdoor darf die Profile von %@ nicht lesen. macOS fragt einmal pro Browser; erlaube es in den Systemeinstellungen.";
+"Allow Access…" = "Zugriff erlauben…";

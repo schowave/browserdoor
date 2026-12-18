@@ -24,7 +24,12 @@ public struct TargetCatalog {
             config = Config()
             unreadable = true
         }
-        return withLittleZen(CatalogState(base: config, targets: discover(config), configIsUnreadable: unreadable))
+        // Only refusals of this load count.
+        _ = environment.takeDeniedFiles()
+        let discovery = discovery(config)
+        var state = withLittleZen(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: unreadable))
+        state.browsersWithoutAccess = withoutAccess(discovery)
+        return state
     }
 
     /// Sets Zen's default route for external links to the most recent space, keeping the rest of
@@ -47,8 +52,28 @@ public struct TargetCatalog {
         let config = state.config
         try config.save(to: configURL)
         let rediscover = config.extraApps != state.base.extraApps || config.zen != state.base.zen
-        let targets = rediscover ? discover(config) : state.targets
-        return withLittleZen(CatalogState(base: config, targets: targets, configIsUnreadable: false))
+        guard rediscover else {
+            var saved = withLittleZen(CatalogState(base: config, targets: state.targets, configIsUnreadable: false))
+            saved.browsersWithoutAccess = state.browsersWithoutAccess
+            return saved
+        }
+        _ = environment.takeDeniedFiles()
+        let discovery = discovery(config)
+        var saved = withLittleZen(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: false))
+        saved.browsersWithoutAccess = withoutAccess(discovery)
+        return saved
+    }
+
+    /// Names of the browsers whose data macOS refused since `takeDeniedFiles` was last called
+    /// (SPEC 3.7), in default order, each once.
+    private func withoutAccess(_ discovery: Discovery) -> [String] {
+        let denied = environment.takeDeniedFiles()
+        guard !denied.isEmpty else { return [] }
+        var names: [String] = []
+        for folder in discovery.dataFolders() where denied.contains(where: folder.contains) && !names.contains(folder.name) {
+            names.append(folder.name)
+        }
+        return names
     }
 
     /// The state, with `littleZen` set if a Zen space is a target and that Zen sends links from
@@ -67,7 +92,7 @@ public struct TargetCatalog {
         return state
     }
 
-    private func discover(_ config: Config) -> [Target] {
+    private func discovery(_ config: Config) -> Discovery {
         let profile = config.zen?.profilePath.map { path -> URL in
             let expanded = path.hasPrefix("~/")
                 ? environment.home.appendingPathComponent(String(path.dropFirst(2))).path
@@ -75,7 +100,6 @@ public struct TargetCatalog {
             return URL(fileURLWithPath: expanded, isDirectory: true)
         }
         return Discovery(environment: environment, zenProfileOverride: profile, extraApps: config.extraApps ?? [])
-            .discover()
     }
 }
 
@@ -96,6 +120,9 @@ public struct CatalogState {
     public let configIsUnreadable: Bool
     /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); nil if not.
     public internal(set) var littleZen: LittleZen?
+    /// Browsers (app names) whose data macOS didn't let Browserdoor read (SPEC 3.7): their
+    /// targets are the last ones read, or a single entry.
+    public internal(set) var browsersWithoutAccess: [String] = []
 
     let base: Config
 

@@ -25,6 +25,14 @@ public protocol BrowserEnvironment {
     func contents(of file: URL) -> Data?
     /// Where LaunchServices finds an app, for `extraApps` that don't register for web links.
     func applicationURL(bundleId: String) -> URL?
+    /// Files macOS refused to read since the last call (SPEC 3.7), and forgets them.
+    func takeDeniedFiles() -> [URL]
+}
+
+public extension BrowserEnvironment {
+    func takeDeniedFiles() -> [URL] {
+        []
+    }
 }
 
 /// A browser family whose apps become targets of their own (Zen spaces, Chromium or Firefox
@@ -36,6 +44,8 @@ protocol BrowserFamily: Sendable {
     /// Targets for one installed app of the family. Falls back to a plain `app:` target when the
     /// app has nothing to split into.
     func targets(app: URL, bundleId: String, discovery: Discovery) -> [Target]
+    /// The folder with the app's data that `targets` reads (see `BrowserDataFolder`).
+    func dataFolder(bundleId: String, home: URL) -> URL?
 }
 
 public struct Discovery {
@@ -83,6 +93,24 @@ public struct Discovery {
         // IDs must be unique (config keys, SwiftUI identity); keep the first occurrence.
         var seen = Set<String>()
         return (result + others).filter { seen.insert($0.id).inserted }
+    }
+
+    /// The data folders discovery reads, of the installed browsers in the families, in default
+    /// order. A Zen profile set in the config counts as Zen's too.
+    public func dataFolders() -> [BrowserDataFolder] {
+        let installed = installedApps()
+        var result: [BrowserDataFolder] = []
+        for family in Self.families {
+            for bundleId in family.bundleIds {
+                guard let app = installed[bundleId],
+                      let folder = family.dataFolder(bundleId: bundleId, home: environment.home) else { continue }
+                result.append(BrowserDataFolder(bundleId: bundleId, name: app.info.name, folder: folder))
+                if bundleId == ZenBrowser.bundleId, let zenProfileOverride {
+                    result.append(BrowserDataFolder(bundleId: bundleId, name: app.info.name, folder: zenProfileOverride))
+                }
+            }
+        }
+        return result
     }
 
     /// One app per bundle ID among the `https` handlers, ignoring copies outside the

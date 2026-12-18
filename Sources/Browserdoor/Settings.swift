@@ -21,7 +21,7 @@ final class SettingsModel {
     /// The selected domain rule (its host) in the Domains pane.
     var domainSelection: String?
 
-    private let environment = SystemEnvironment()
+    private let environment = SystemEnvironment.forDiscovery()
     private var catalog: TargetCatalog {
         TargetCatalog(environment: environment)
     }
@@ -29,7 +29,7 @@ final class SettingsModel {
     private var noticeReset: Task<Void, Never>?
 
     init() {
-        state = TargetCatalog(environment: SystemEnvironment()).load()
+        state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDefaultBrowser = DefaultBrowser.isBrowserdoor }
         }
@@ -289,6 +289,13 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel
         window.toolbar = toolbar
+        // Back from System Settings: show whether access to browser data was allowed (SPEC 3.7).
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.model.state.browsersWithoutAccess.isEmpty else { return }
+                self.model.reload()
+            }
+        }
         for name in [NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rememberTargetsSize() }
@@ -446,6 +453,18 @@ private struct TargetsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !model.state.browsersWithoutAccess.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "lock.fill").foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text(L("Browserdoor may not read the profiles of %@. macOS asks once per browser; allow it in System Settings.",
+                           ListFormatter.localizedString(byJoining: model.state.browsersWithoutAccess)))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(L("Allow Access…")) { BrowserDataAccess.openSystemSettings() }
+                }
+            }
             if model.state.littleZen != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)

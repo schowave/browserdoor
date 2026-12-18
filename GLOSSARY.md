@@ -12,6 +12,7 @@ Domain terms used in Browserdoor's code, docs and reviews. Module names in `code
 | **Chromium profile** | A profile of Chrome, Brave, Edge, Vivaldi or Chromium, opened with `--profile-directory`. |
 | **Firefox profile** | A Firefox profile from `profiles.ini` or a profile group database, opened with `--profile <dir>`. |
 | **Profile group** | Firefox's newer profile manager (since 138): profiles stored in `Profile Groups/<StoreID>.sqlite`, with one representative in `profiles.ini`. |
+| **Browser data** | The files in a browser's data folder that discovery reads (`Local State`, `profiles.ini`, profile group databases, Zen's session and routing files). macOS 27.3 lets Browserdoor read them only once the user allows it per browser; a refused or pending read gives the last copy (`BrowserDataEnvironment`, `BrowserDataFolder`, `CatalogState.browsersWithoutAccess`). macOS only. |
 | **Extra app** | An app the user added as a target even though it isn't a known browser. |
 | **Discovery** | Finding the targets on this computer (`Discovery`, behind the `BrowserEnvironment` seam). |
 | **Target catalog** | `TargetCatalog`: config + discovery → the targets, their labels, hotkeys and order; saves edits. The single source for the picker and the settings window. |
