@@ -5,9 +5,9 @@
 actionlint = "1.7.12"
 # The Windows app (windows/): Rust for both crates, Node for its UI. `mise run check` tests the
 # platform-independent core on macOS; the app itself is built and tested on Windows in CI.
-node = "26.14.0"
+node = "26.15.0"
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
 # Runs the Zen contract test (contract/zen_contract.py) with its pinned Python packages.
-uv = "0.13.10"
-shellcheck = "0.11.0"
-swiftformat = "0.64.7"
+uv = "0.13.15"
+shellcheck = "0.12.0"
+swiftformat = "0.64.8"
