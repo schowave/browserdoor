@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 /// Rules through the catalog, against a temporary config file and the sample machine: which
-/// links skip the picker, how the settings edit the rules, and the move from 0.9.0's domainRules. How hosts are read and
+/// links skip the picker, how the settings edit the rules, and the move from the domainRules of 0.9.0–0.10.2. How hosts are read and
 /// matched is pinned by the shared fixture (`SharedFixtureTests`).
 struct DomainRulesTests {
     let configURL = FileManager.default.temporaryDirectory
@@ -150,7 +150,7 @@ struct DomainRulesTests {
         }
     }
 
-    // MARK: Migration from 0.9.0's domainRules
+    // MARK: Migration from the domainRules of 0.9.0–0.10.2
 
     @Test func domainRulesBecomeRulesInTheOrder090ReadThem() throws {
         try write(#"{"domainRules": {"vpn.example.com": "zen:{aaaa}", "VPN.example.com": "zen:{bbbb}", "*.x.com": "zen:{aaaa}"}}"#)
@@ -161,7 +161,7 @@ struct DomainRulesTests {
             Config.Rule(host: "VPN.example.com", target: "zen:{bbbb}"),
             Config.Rule(host: "vpn.example.com", target: "zen:{aaaa}"),
         ])
-        // As in 0.9.0, of two keys for one host the first in sorted order wins.
+        // As in 0.9.0–0.10.2, of two keys for one host the first in sorted order wins.
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
     }
 

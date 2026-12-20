@@ -50,8 +50,8 @@ enum OpenerLookup {
 
     private static func name(of bundle: Bundle?, pid: pid_t, executable: String?) -> String {
         if let bundle {
-            return FileManager.default.displayName(atPath: bundle.bundlePath)
-                .replacingOccurrences(of: ".app", with: "")
+            let name = FileManager.default.displayName(atPath: bundle.bundlePath)
+            return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
         }
         return NSRunningApplication(processIdentifier: pid)?.localizedName
             ?? executable.map { ($0 as NSString).lastPathComponent }

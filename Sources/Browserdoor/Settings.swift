@@ -813,7 +813,9 @@ private struct RulesTab: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 List(selection: $model.ruleSelection) {
-                    ForEach(model.state.ruleRows, id: \.self) { rule in
+                    // Rows keep their place as identity, so a host being typed survives an edit to
+                    // the row's menus.
+                    ForEach(model.state.ruleRows) { rule in
                         RuleView(rule: rule, model: model)
                             .tag(rule.index as Int?)
                     }
@@ -970,7 +972,10 @@ private struct RuleView: View {
     var body: some View {
         HStack(spacing: 10) {
             RuleAppMenu(app: rule.app, model: model, label: L("App for this rule")) { app in
-                model.editRule(at: rule.index, app: app, host: rule.host ?? "")
+                // A host typed but not yet applied goes with the app: the menu doesn't take the focus.
+                if model.editRule(at: rule.index, app: app, host: host) {
+                    editingHost = false
+                }
             }
             TextField(rule.app == nil ? L("Host, e.g. vpn.example.com") : L("Any host"), text: $host)
                 .textFieldStyle(.plain)
@@ -982,8 +987,11 @@ private struct RuleView: View {
                     }
                 }
                 .foregroundStyle(rule.canMatch ? .primary : Color.red)
-                .help(rule.canMatch ? (rule.host ?? L("Links to any host")) : L("This rule matches no link. Enter a host like vpn.example.com, or choose an app."))
+                .help(hostHelp)
                 .accessibilityLabel(L("Host"))
+                .onChange(of: rule.host) { _, written in
+                    host = written ?? ""
+                }
             Spacer(minLength: 8)
             targetMenu
         }
@@ -991,6 +999,16 @@ private struct RuleView: View {
         .contextMenu {
             Button(L("Remove")) { model.removeRule(at: rule.index) }
         }
+    }
+
+    private var hostHelp: String {
+        if rule.canMatch {
+            return rule.host ?? L("Links to any host")
+        }
+        // An app can't help a host that isn't one (`*.example.com`): the host has to change.
+        return rule.host == nil
+            ? L("This rule matches no link. Enter a host like vpn.example.com, or choose an app.")
+            : L("This rule matches no link: “%@” isn't a host name. Enter one like vpn.example.com.", rule.host ?? "")
     }
 
     /// Applies the typed host if it changed; a refused one goes back to the rule's.

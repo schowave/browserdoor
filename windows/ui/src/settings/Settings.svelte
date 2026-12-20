@@ -162,11 +162,27 @@
     await show(select, draftApp);
   }
 
+  /** The host in `rule`'s row as typed, which may not be applied yet. */
+  function typedHost(el: HTMLElement, rule: RuleView): string {
+    const input = el.closest(".rule")?.querySelector<HTMLInputElement>("input.host");
+    return input?.value.trim() ?? rule.host ?? "";
+  }
+
   async function setRuleApp(select: HTMLSelectElement, rule: RuleView) {
     const app = await chosenApp(select);
-    const applied =
-      app !== undefined && (await applyRule(settings.editRule(rule.index, app, rule.host ?? ""), app, rule.host ?? ""));
+    const host = typedHost(select, rule);
+    const applied = app !== undefined && (await applyRule(settings.editRule(rule.index, app, host), app, host));
     await show(select, applied ? app : rule.app);
+  }
+
+  function hostHelp(rule: RuleView): string {
+    if (rule.canMatch) return rule.host ?? t("Any host");
+    // An app can't help a host that isn't one (`*.example.com`): the host has to change.
+    return rule.host === null
+      ? t("This rule matches no link. Enter a host like vpn.example.com, or choose an app.")
+      : t("This rule matches no link: “{input}” isn't a host name. Enter one like vpn.example.com.", {
+          input: rule.host,
+        });
   }
 
   async function setRuleHost(input: HTMLInputElement, rule: RuleView) {
@@ -436,7 +452,8 @@
           )}
         </p>
         <div class="list" role="list" aria-label={t("Rules")}>
-          {#each view.rules as rule (`${rule.index}|${rule.app}|${rule.host}|${rule.target}`)}
+          <!-- Keyed by place, so an edit doesn't rebuild the row under an open menu or a host being typed. -->
+          {#each view.rules as rule (rule.index)}
             <div role="listitem" class="rule">
               <span class="app-icon">
                 {#if rule.appIcon}<img src={rule.appIcon} alt="" />{/if}
@@ -459,9 +476,7 @@
                 class="host"
                 class:invalid={!rule.canMatch}
                 aria-label={t("Host for rule {n}", { n: rule.index + 1 })}
-                title={rule.canMatch
-                  ? (rule.host ?? t("Any host"))
-                  : t("This rule matches no link. Enter a host like vpn.example.com, or choose an app.")}
+                title={hostHelp(rule)}
                 placeholder={rule.app === null ? t("Host, e.g. vpn.example.com") : t("Any host")}
                 value={rule.host ?? ""}
                 onkeydown={(e) => {

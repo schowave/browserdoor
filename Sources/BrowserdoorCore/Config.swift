@@ -31,6 +31,14 @@ public struct Config: Codable, Equatable, Sendable {
             self.host = host
             self.target = target
         }
+
+        /// An empty `app` written by hand counts as none, as in the settings.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            app = try container.decodeIfPresent(String.self, forKey: .app).flatMap { $0.isEmpty ? nil : $0 }
+            host = try container.decodeIfPresent(String.self, forKey: .host)
+            target = try container.decode(String.self, forKey: .target)
+        }
     }
 
     public var defaultTarget: String?
@@ -40,7 +48,7 @@ public struct Config: Codable, Equatable, Sendable {
     public var extraApps: [String]?
     public var targets: [String: TargetOverride]?
     public var zen: Zen?
-    /// The rules, in the order the file has them. Up to 0.9.0 the file had `domainRules`
+    /// The rules, in the order the file has them. Up to 0.10.2 the file had `domainRules`
     /// instead; `decode` turns them into rules (`migratingDomainRules`).
     public var rules: [Rule]?
 
@@ -72,10 +80,10 @@ public struct Config: Codable, Equatable, Sendable {
         return try decode(Data(contentsOf: url))
     }
 
-    /// The config in `data`. A file without `rules` but with the `domainRules` of 0.9.0 gets
+    /// The config in `data`. A file without `rules` but with the `domainRules` of 0.9.0–0.10.2 gets
     /// those as rules; saving then writes `rules` (and a copy for older versions, see `save`).
     /// With both, `rules` wins, so a rule removed since doesn't come back. Malformed `domainRules` make the file unreadable, as
-    /// they did in 0.9.0.
+    /// they did in 0.9.0–0.10.2.
     public static func decode(_ data: Data) throws -> Config {
         var config = try JSONDecoder().decode(Config.self, from: data)
         if config.rules == nil, let domainRules = try JSONDecoder().decode(LegacyRules.self, from: data).domainRules {
@@ -84,7 +92,7 @@ public struct Config: Codable, Equatable, Sendable {
         return config
     }
 
-    /// The `domainRules` of 0.9.0 as rules: one per key, host as written, in the order 0.9.0
+    /// The `domainRules` of 0.9.0–0.10.2 as rules: one per key, host as written, in the order those versions
     /// read them (`DomainRules.precedes`), so of two keys for the same host the first still wins.
     public static func migratingDomainRules(_ domainRules: [String: String]) -> [Rule] {
         domainRules.keys.sorted(by: DomainRules.precedes).map { Rule(host: $0, target: domainRules[$0]!) }
@@ -105,7 +113,7 @@ public struct Config: Codable, Equatable, Sendable {
         return copy.isEmpty ? nil : copy
     }
 
-    /// What 0.9.0 wrote and later versions only read.
+    /// What 0.9.0–0.10.2 wrote and later versions only read.
     private struct LegacyRules: Decodable {
         var domainRules: [String: String]?
     }

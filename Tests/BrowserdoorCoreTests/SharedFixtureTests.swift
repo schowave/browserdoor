@@ -109,7 +109,7 @@ struct SharedFixtureTests {
             Target(id: $0, name: $0.uppercased(), kind: .app(URL(fileURLWithPath: "/Applications/\($0).app")))
         }
         for item in try Self.domainRuleCases().match {
-            // The fixture keeps 0.9.0's map, which the Windows app still reads; as rules it is the migration's.
+            // The fixture keeps the map of 0.9.0–0.10.2, which the Windows app still reads; as rules it is the migration's.
             let state = CatalogState(base: Config(rules: Config.migratingDomainRules(item.rules)), targets: targets,
                                      configIsUnreadable: false)
             let links = try item.links.map { try #require(URL(string: $0)) }
@@ -118,7 +118,7 @@ struct SharedFixtureTests {
     }
 }
 
-/// `fixtures/rules/cases.json`: the move from 0.9.0's domainRules, and which rule a link follows.
+/// `fixtures/rules/cases.json`: the move from the domainRules of 0.9.0–0.10.2, and which rule a link follows.
 struct SharedRuleFixtureTests {
     private struct Cases: Decodable {
         struct Migrate: Decodable {

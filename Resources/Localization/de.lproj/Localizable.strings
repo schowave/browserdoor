@@ -105,6 +105,7 @@
 "App for this rule" = "App für diese Regel";
 "Links to any host" = "Links zu jedem Host";
 "This rule matches no link. Enter a host like vpn.example.com, or choose an app." = "Diese Regel passt zu keinem Link. Gib einen Host wie vpn.example.com ein oder wähle eine App.";
+"This rule matches no link: “%@” isn't a host name. Enter one like vpn.example.com." = "Diese Regel passt zu keinem Link: „%@“ ist kein Hostname. Gib einen wie vpn.example.com ein.";
 "Remove the selected rule" = "Ausgewählte Regel entfernen";
 "Host, e.g. vpn.example.com" = "Host, z. B. vpn.example.com";
 "Host" = "Host";

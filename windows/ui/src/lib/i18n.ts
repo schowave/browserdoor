@@ -76,6 +76,8 @@ const de: Record<string, string> = {
   "A rule needs an app, a host or both.": "Eine Regel braucht eine App, einen Host oder beides.",
   "This rule matches no link. Enter a host like vpn.example.com, or choose an app.":
     "Diese Regel passt zu keinem Link. Gib einen Host wie vpn.example.com ein oder wähle eine App.",
+  "This rule matches no link: “{input}” isn't a host name. Enter one like vpn.example.com.":
+    "Diese Regel passt zu keinem Link: „{input}“ ist kein Hostname. Gib einen wie vpn.example.com ein.",
   "from {apps}": "von {apps}",
   "Host, e.g. vpn.example.com": "Host, z. B. vpn.example.com",
   "Host": "Host",

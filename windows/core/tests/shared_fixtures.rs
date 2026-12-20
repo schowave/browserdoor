@@ -117,7 +117,7 @@ fn matches_domain_rules_as_macos_does() {
         })
         .collect();
     for case in domain_rule_cases().matches {
-        // The fixture keeps 0.2.0's map, as macOS 0.9.0 wrote it; as rules it is the migration's.
+        // The fixture keeps 0.2.0's map, as macOS 0.9.0–0.10.2 wrote it; as rules it is the migration's.
         let config = Config { rules: Some(migrating_domain_rules(&case.rules)), ..Default::default() };
         let state = CatalogState::new(config, targets.clone(), false);
         let target = state.direct_target(&case.links, &[]).map(|t| t.id.clone());

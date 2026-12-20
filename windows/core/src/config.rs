@@ -28,11 +28,16 @@ pub struct ZenConfig {
 /// matches nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Rule {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// An empty `app` written by hand counts as none, as in the settings.
+    #[serde(default, deserialize_with = "empty_as_none", skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
     pub target: String,
+}
+
+fn empty_as_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.filter(|app| !app.is_empty()))
 }
 
 /// Every field is optional; unknown fields are ignored.
@@ -58,7 +63,7 @@ pub struct Config {
     pub rules: Option<Vec<Rule>>,
 }
 
-/// What Windows 0.2.0 (and macOS 0.9.0) wrote and later versions only read.
+/// What Windows 0.2.0 (and macOS 0.9.0–0.10.2) wrote and later versions only read.
 #[derive(Deserialize)]
 struct LegacyRules {
     #[serde(rename = "domainRules")]

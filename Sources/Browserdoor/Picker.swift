@@ -8,11 +8,37 @@ final class PickerModel {
     var session: PickerSession?
     /// The apps the links came from, without repeats.
     var openers: [Opener] = []
+    /// The app each link came from, if known; the first one for a link that came twice.
+    private var linkOpeners: [URL: Opener] = [:]
 
-    func add(_ new: [Opener?]) {
+    /// `links` arrived from `new`, by index.
+    func add(_ links: [URL], from new: [Opener?]) {
+        for (link, opener) in zip(links, new) where linkOpeners[link] == nil {
+            linkOpeners[link] = opener
+        }
         for opener in new.compactMap(\.self) where !openers.contains(where: { $0.bundleIds == opener.bundleIds && $0.name == opener.name }) {
             openers.append(opener)
         }
+    }
+
+    func reset() {
+        openers = []
+        linkOpeners = [:]
+    }
+
+    /// The session's links in runs that came from the same app, in order, so they can arrive again
+    /// as they did.
+    var linksByOpener: [(links: [URL], opener: Opener?)] {
+        var runs: [(links: [URL], opener: Opener?)] = []
+        for link in session?.links ?? [] {
+            let opener = linkOpeners[link]
+            if let last = runs.indices.last, runs[last].opener == opener {
+                runs[last].links.append(link)
+            } else {
+                runs.append(([link], opener))
+            }
+        }
+        return runs
     }
 }
 
@@ -65,7 +91,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         guard !urls.isEmpty else { return }
         if let panel, panel.isVisible, model.session != nil {
             model.session?.add(urls)
-            model.add([opener])
+            model.add(urls, from: Array(repeating: opener, count: urls.count))
             resize(panel)
             return
         }
@@ -83,8 +109,8 @@ final class PickerController: NSObject, NSWindowDelegate {
             return
         case let .picker(pickerLinks, openers, pickerCatalog):
             (links, catalog) = (pickerLinks, pickerCatalog)
-            model.openers = []
-            model.add(openers)
+            model.reset()
+            model.add(links, from: openers)
         }
 
         model.session = PickerSession(links: links, catalog: catalog, pointer: NSEvent.mouseLocation)
@@ -171,10 +197,15 @@ final class PickerController: NSObject, NSWindowDelegate {
             model: model,
             onInput: { [weak self] input in self?.handle(input) },
             onAskAgain: { [weak self] in
-                // The links come back in the picker once macOS's questions are answered.
-                let links = self?.model.session?.links ?? []
+                // The links come back once macOS's questions are answered, each with the app it
+                // came from, so the rules decide as they would have.
+                let runs = self?.model.linksByOpener ?? []
                 self?.close(returnFocus: false)
-                BrowserDataAccess.askAgain { self?.show(urls: links) }
+                BrowserDataAccess.askAgain {
+                    for run in runs {
+                        self?.show(urls: run.links, from: run.opener)
+                    }
+                }
             }
         ))
         return panel
