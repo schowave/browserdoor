@@ -2,6 +2,12 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
+## Unreleased
+
+- Rules can now be for the program a link came from: links from that program, or from that program to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other programs' Microsoft links still show the picker. The picker shows which program a link came from ("from 1Password").
+- The Domains tab is now **Rules**: each rule has a program ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards. The program menu offers the programs links came from lately, or any `.exe` you choose. A rule for a program that updates itself into a new folder (Slack, Discord, Teams) keeps working after an update.
+- `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. For a while Browserdoor also keeps them as `domainRules`, so going back to 0.2.0 keeps your domain rules; only rules for a program are lost there.
+
 ## 0.2.0 – 2026-12-10
 
 - Domain rules: links to a host you list, such as your company's VPN portal, open straight in the target you chose for it, without the picker. Add them in the new Domains tab of the settings (or as `domainRules` in `config.json`). A rule covers exactly one host; if links arrive together with others that go elsewhere, or the target is gone, the picker shows as before. Without rules nothing changes.

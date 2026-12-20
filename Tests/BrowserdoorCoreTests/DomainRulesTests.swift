@@ -2,8 +2,8 @@
 import Foundation
 import Testing
 
-/// Domain rules through the catalog, against a temporary config file and the sample machine:
-/// which links skip the picker, and how the settings edit the rules. How hosts are read and
+/// Rules through the catalog, against a temporary config file and the sample machine: which
+/// links skip the picker, how the settings edit the rules, and the move from 0.9.0's domainRules. How hosts are read and
 /// matched is pinned by the shared fixture (`SharedFixtureTests`).
 struct DomainRulesTests {
     let configURL = FileManager.default.temporaryDirectory
@@ -24,8 +24,8 @@ struct DomainRulesTests {
 
     @Test func withoutRulesEveryLinkShowsThePicker() {
         let state = catalog().load()
-        #expect(state.domainRules.isEmpty)
-        #expect(state.domainRuleRows.isEmpty)
+        #expect(state.rules.isEmpty)
+        #expect(state.ruleRows.isEmpty)
         #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
         #expect(state.directTarget(for: links("https://example.com/", "file:///Users/test/a.html")) == nil)
         #expect(state.directTarget(for: []) == nil)
@@ -33,16 +33,16 @@ struct DomainRulesTests {
 
     @Test func aRuledLinkOpensInItsTarget() {
         var state = catalog().load()
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
-        state.setDomainRule("mail.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "mail.example.com", target: "zen:{aaaa}")
         #expect(state.directTarget(for: links("https://vpn.example.com/login"))?.id == "zen:{aaaa}")
         #expect(state.directTarget(for: links("https://vpn.example.com/", "https://mail.example.com/"))?.id == "zen:{aaaa}")
     }
 
     @Test func mixedBatchesShowThePicker() {
         var state = catalog().load()
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
-        state.setDomainRule("mail.example.com", target: "zen:{bbbb}")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "mail.example.com", target: "zen:{bbbb}")
         #expect(state.directTarget(for: links("https://vpn.example.com/", "https://mail.example.com/")) == nil)
         #expect(state.directTarget(for: links("https://vpn.example.com/", "https://example.org/")) == nil)
     }
@@ -50,90 +50,144 @@ struct DomainRulesTests {
     @Test func aHiddenTargetStillOpens() {
         var state = catalog().load()
         state.setHidden("zen:{aaaa}", true)
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
         #expect(!state.pickerEntries.contains { $0.id == "zen:{aaaa}" })
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{aaaa}")
     }
 
     @Test func aRuleForATargetThatIsGoneShowsThePickerAndIsKept() throws {
-        try Config(domainRules: ["vpn.example.com": "zen:{gone}"]).save(to: configURL)
+        let rules = [Config.Rule(host: "vpn.example.com", target: "zen:{gone}")]
+        try Config(rules: rules).save(to: configURL)
         let state = catalog().load()
         #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
-        #expect(state.domainRuleRows == [DomainRuleRow(host: "vpn.example.com", targetID: "zen:{gone}", targetName: nil, isHost: true)])
+        #expect(state.ruleRows == [RuleRow(index: 0, host: "vpn.example.com", targetID: "zen:{gone}", targetName: nil, canMatch: true)])
         try catalog().save(state)
-        #expect(try Config.load(from: configURL).domainRules == ["vpn.example.com": "zen:{gone}"])
+        #expect(try Config.load(from: configURL).rules == rules)
     }
 
-    @Test func aHandWrittenKeyMatchesAndIsSavedAsWritten() throws {
-        try write(#"{"domainRules": {"VPN.Example.com.": "zen:{bbbb}"}}"#)
+    @Test func aHandWrittenHostMatchesAndIsSavedAsWritten() throws {
+        try write(#"{"rules": [{"host": "VPN.Example.com.", "target": "zen:{bbbb}"}]}"#)
         var state = catalog().load()
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
-        state.rename("zen:{bbbb}", to: "Zuhause")
-        #expect(state.domainRuleRows == [DomainRuleRow(host: "VPN.Example.com.", targetID: "zen:{bbbb}", targetName: "Zuhause", isHost: true)])
+        #expect(state.ruleRows == [RuleRow(index: 0, host: "VPN.Example.com.", targetID: "zen:{bbbb}", targetName: "Home", canMatch: true)])
+        state.rename("zen:{aaaa}", to: "Kunde")
         try catalog().save(state)
-        #expect(try Config.load(from: configURL).domainRules == ["VPN.Example.com.": "zen:{bbbb}"])
+        #expect(try Config.load(from: configURL).rules == [Config.Rule(host: "VPN.Example.com.", target: "zen:{bbbb}")])
     }
 
-    @Test func aHandWrittenKeyThatIsNoHostMatchesNothingAndCanOnlyBeRemoved() throws {
-        try write(#"{"domainRules": {"*.example.com": "zen:{bbbb}"}}"#)
+    @Test func aHandWrittenRuleThatMatchesNothingCanOnlyBeRemoved() throws {
+        try write(#"{"rules": [{"host": "*.example.com", "target": "zen:{bbbb}"}, {"target": "zen:{aaaa}"}]}"#)
         var state = catalog().load()
-        #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
-        #expect(state.domainRuleRows.map(\.isHost) == [false])
-        #expect(state.setDomainRule("*.example.com", target: "zen:{aaaa}") == nil)
-        #expect(state.domainRules == ["*.example.com": "zen:{bbbb}"])
-        state.removeDomainRule("*.example.com")
-        #expect(state.domainRules.isEmpty)
+        #expect(state.directTarget(for: links("https://a.example.com/")) == nil)
+        #expect(state.ruleRows.map(\.canMatch) == [false, false])
+        #expect(state.setRule(app: nil, host: "*.example.com", target: "zen:{aaaa}") == nil)
+        state.removeRule(at: 1)
+        state.removeRule(at: 0)
+        #expect(state.rules.isEmpty)
     }
 
-    @Test func ofTwoKeysForOneHostTheFirstInSortedOrderWins() throws {
-        try Config(domainRules: ["vpn.example.com": "zen:{aaaa}", "VPN.example.com": "zen:{bbbb}"]).save(to: configURL)
+    @Test func ofTwoRulesForOneHostTheFirstWins() throws {
+        try write(#"{"rules": [{"host": "VPN.example.com", "target": "zen:{bbbb}"}, {"host": "vpn.example.com", "target": "zen:{aaaa}"}]}"#)
         let state = catalog().load()
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
-        #expect(state.domainRuleRows.map(\.host) == ["VPN.example.com", "vpn.example.com"])
+        #expect(state.ruleRows.map(\.host) == ["VPN.example.com", "vpn.example.com"])
     }
 
-    @Test func settingARuleNormalizesAndReplacesTheRuleForTheSameHost() {
+    @Test func settingARuleNormalizesAndReplacesTheRuleForTheSameHostInPlace() {
         var state = catalog().load()
-        state.domainRules = ["VPN.Example.com.": "zen:{aaaa}", "mail.example.com": "zen:{aaaa}"]
-        let host = state.setDomainRule(" https://vpn.example.com:8443/login ", target: "zen:{bbbb}")
-        #expect(host == "vpn.example.com")
-        #expect(state.domainRules == ["vpn.example.com": "zen:{bbbb}", "mail.example.com": "zen:{aaaa}"])
+        state.rules = [
+            Config.Rule(host: "VPN.Example.com.", target: "zen:{aaaa}"),
+            Config.Rule(host: "mail.example.com", target: "zen:{aaaa}"),
+            Config.Rule(app: "com.1password.1password", host: "vpn.example.com", target: "zen:{aaaa}"),
+            Config.Rule(host: "vpn.example.com", target: "zen:{aaaa}"),
+        ]
+        let index = state.setRule(app: nil, host: " https://vpn.example.com:8443/login ", target: "zen:{bbbb}")
+        #expect(index == 0)
+        #expect(state.rules == [
+            Config.Rule(host: "vpn.example.com", target: "zen:{bbbb}"),
+            Config.Rule(host: "mail.example.com", target: "zen:{aaaa}"),
+            Config.Rule(app: "com.1password.1password", host: "vpn.example.com", target: "zen:{aaaa}"),
+        ])
     }
 
     @Test func refusedInputChangesNothing() {
         var state = catalog().load()
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
-        for input in ["", "*.example.com", "10.0.0.1", "[::1]", "ftp://vpn.example.com", "vpn example.com"] {
-            let host = state.setDomainRule(input, target: "zen:{bbbb}")
-            #expect(host == nil, "\(input)")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
+        for input in ["", "  ", "*.example.com", "10.0.0.1", "[::1]", "ftp://vpn.example.com", "vpn example.com"] {
+            #expect(state.setRule(app: nil, host: input, target: "zen:{bbbb}") == nil, "\(input)")
+            #expect(state.setRule(app: "com.1password.1password", host: input.isEmpty || input == "  " ? "x y" : input,
+                                  target: "zen:{bbbb}") == nil, "\(input)")
         }
-        #expect(state.domainRules == ["vpn.example.com": "zen:{aaaa}"])
+        #expect(state.rules == [Config.Rule(host: "vpn.example.com", target: "zen:{aaaa}")])
     }
 
     @Test func rulesRoundTripAndCanBeRemoved() throws {
         var state = catalog().load()
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
         try catalog().save(state)
         var reloaded = catalog().load()
         #expect(reloaded.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{aaaa}")
-        reloaded.removeDomainRule("vpn.example.com")
+        reloaded.removeRule(at: 0)
         #expect(reloaded.directTarget(for: links("https://vpn.example.com/")) == nil)
         try catalog().save(reloaded)
-        #expect(try Config.load(from: configURL).domainRules == nil)
+        #expect(try Config.load(from: configURL).rules == nil)
     }
 
-    @Test func savingAConfigWithoutRulesWritesNoDomainRulesKey() throws {
+    @Test func savingAConfigWithoutRulesWritesNoRulesKey() throws {
         var state = catalog().load()
         state.rename("zen:{aaaa}", to: "Kunde")
         try catalog().save(state)
-        #expect(try !String(contentsOf: configURL, encoding: .utf8).contains("domainRules"))
+        let text = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(!text.contains("rules") && !text.contains("domainRules"))
     }
 
-    @Test func rulesThatAreNoMapOfTargetIDsMakeTheConfigUnreadable() throws {
-        try write(#"{"domainRules": {"a.com": 5}}"#)
+    @Test func rulesThatAreMalformedMakeTheConfigUnreadable() throws {
+        for json in [#"{"rules": {"a.com": "zen:{aaaa}"}}"#, #"{"rules": [{"host": "a.com"}]}"#, #"{"domainRules": {"a.com": 5}}"#] {
+            try write(json)
+            let state = catalog().load()
+            #expect(state.configIsUnreadable, "\(json)")
+            #expect(state.directTarget(for: links("https://a.com/")) == nil)
+        }
+    }
+
+    // MARK: Migration from 0.9.0's domainRules
+
+    @Test func domainRulesBecomeRulesInTheOrder090ReadThem() throws {
+        try write(#"{"domainRules": {"vpn.example.com": "zen:{aaaa}", "VPN.example.com": "zen:{bbbb}", "*.x.com": "zen:{aaaa}"}}"#)
         let state = catalog().load()
-        #expect(state.configIsUnreadable)
-        #expect(state.directTarget(for: links("https://a.com/")) == nil)
+        #expect(!state.configIsUnreadable)
+        #expect(state.rules == [
+            Config.Rule(host: "*.x.com", target: "zen:{aaaa}"),
+            Config.Rule(host: "VPN.example.com", target: "zen:{bbbb}"),
+            Config.Rule(host: "vpn.example.com", target: "zen:{aaaa}"),
+        ])
+        // As in 0.9.0, of two keys for one host the first in sorted order wins.
+        #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
+    }
+
+    @Test func theFileKeepsDomainRulesUntilTheFirstSaveWhichWritesRulesAndACopyForOlderVersions() throws {
+        let legacy = #"{"defaultTarget": "zen:{aaaa}", "domainRules": {"vpn.example.com": "zen:{aaaa}"}}"#
+        try write(legacy)
+        var state = catalog().load()
+        #expect(try String(contentsOf: configURL, encoding: .utf8) == legacy)
+        state.setRule(app: "com.1password.1password", host: "login.microsoftonline.com", target: "zen:{bbbb}")
+        try catalog().save(state)
+        // 0.10.2 and older read the copy: the domain rule, not the opener rule they can't express.
+        let file = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? [String: Any]
+        #expect(file?["domainRules"] as? [String: String] == ["vpn.example.com": "zen:{aaaa}"])
+        let saved = try Config.load(from: configURL)
+        #expect(saved.defaultTarget == "zen:{aaaa}")
+        #expect(saved.rules == [
+            Config.Rule(host: "vpn.example.com", target: "zen:{aaaa}"),
+            Config.Rule(app: "com.1password.1password", host: "login.microsoftonline.com", target: "zen:{bbbb}"),
+        ])
+    }
+
+    @Test func withBothKeysRulesWinSoARemovedRuleStaysRemoved() throws {
+        try write(#"{"rules": [], "domainRules": {"vpn.example.com": "zen:{aaaa}"}}"#)
+        let state = catalog().load()
+        #expect(state.rules.isEmpty)
+        #expect(state.directTarget(for: links("https://vpn.example.com/")) == nil)
     }
 
     // MARK: Direct open (the 0.3 s batch window)
@@ -141,9 +195,9 @@ struct DomainRulesTests {
     /// A catalog with rules to two spaces.
     func ruledCatalog() -> CatalogState {
         var state = catalog().load()
-        state.setDomainRule("vpn.example.com", target: "zen:{aaaa}")
-        state.setDomainRule("mail.example.com", target: "zen:{aaaa}")
-        state.setDomainRule("wiki.example.com", target: "zen:{bbbb}")
+        state.setRule(app: nil, host: "vpn.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "mail.example.com", target: "zen:{aaaa}")
+        state.setRule(app: nil, host: "wiki.example.com", target: "zen:{bbbb}")
         return state
     }
 
@@ -190,7 +244,7 @@ struct DomainRulesTests {
         var direct = DirectOpen()
         let firstDecision = direct.arrive(links("https://vpn.example.com/"), discover: ruledCatalog)
         let first = try #require(holdNumber(firstDecision))
-        guard case let .picker(shown, _) = direct.arrive(links(other), discover: ruledCatalog) else {
+        guard case let .picker(shown, _, _) = direct.arrive(links(other), discover: ruledCatalog) else {
             Issue.record("\(other) goes elsewhere")
             return
         }
@@ -202,7 +256,7 @@ struct DomainRulesTests {
 
     @Test func linksWithoutRulesShowThePickerAndQuittingFlushesHeldOnes() {
         var direct = DirectOpen()
-        guard case let .picker(shown, _) = direct.arrive(links("https://example.org/"), discover: ruledCatalog) else {
+        guard case let .picker(shown, _, _) = direct.arrive(links("https://example.org/"), discover: ruledCatalog) else {
             Issue.record("no rule covers example.org")
             return
         }

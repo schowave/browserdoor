@@ -3,7 +3,7 @@
 use browserdoor_core::badge::{self, ProfileBadge};
 use browserdoor_core::link_display::LinkDisplay;
 use browserdoor_core::target::Rgb;
-use browserdoor_core::{CatalogState, PickerSession, Target, TargetKind, paths};
+use browserdoor_core::{CatalogState, Opener, PickerSession, Target, TargetKind, paths};
 use serde::Serialize;
 
 use crate::app::AppState;
@@ -67,6 +67,10 @@ pub struct PickerView {
     copied: bool,
     config_unreadable: bool,
     little_zen: bool,
+    /// The apps the links came from, by name ("from …"); None if unknown.
+    from: Option<String>,
+    /// Each of those apps with its App IDs, for the tooltip.
+    from_title: Option<String>,
     accent: String,
 }
 
@@ -74,7 +78,7 @@ fn home() -> String {
     std::env::var("USERPROFILE").unwrap_or_default()
 }
 
-pub fn picker(state: &AppState, session: &PickerSession) -> PickerView {
+pub fn picker(state: &AppState, session: &PickerSession, openers: &[Opener]) -> PickerView {
     let home = home();
     PickerView {
         links: session
@@ -100,6 +104,10 @@ pub fn picker(state: &AppState, session: &PickerSession) -> PickerView {
         copied: session.copied,
         config_unreadable: session.config_is_unreadable,
         little_zen: session.little_zen,
+        from: (!openers.is_empty()).then(|| openers.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ")),
+        from_title: (!openers.is_empty()).then(|| {
+            openers.iter().map(|o| format!("{} ({})", o.name, o.app_ids.join(", "))).collect::<Vec<_>>().join("\n")
+        }),
         accent: registry::accent_color(),
     }
 }
@@ -126,16 +134,32 @@ pub struct ExtraAppView {
     name: String,
 }
 
-/// One domain rule (SPEC 4.1): its host as the config has it, and its target.
+/// One rule (SPEC 4.1): the app it is for, its host as the config has it, and its target.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DomainRuleView {
-    domain: String,
+pub struct RuleView {
+    /// Its place in the list; edits name the rule by it.
+    index: usize,
+    /// The `.exe` path of the app it is for; None for any app.
+    app: Option<String>,
+    app_name: Option<String>,
+    app_icon: Option<String>,
+    /// None for any host.
+    host: Option<String>,
     target: String,
     /// The target's name; None if it isn't discovered right now.
     target_name: Option<String>,
-    /// False for a key written by hand that is no host: it can only be removed.
-    is_host: bool,
+    /// False for a rule written by hand that matches no link, until it is edited.
+    can_match: bool,
+}
+
+/// An app a rule can be for, as the Rules pane's menus offer it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleAppView {
+    /// The `.exe` path (the App ID).
+    id: String,
+    name: String,
 }
 
 #[derive(Serialize)]
@@ -150,7 +174,9 @@ pub struct SettingsView {
     update: updates::Status,
     rows: Vec<TargetRowView>,
     unlisted_extra_apps: Vec<ExtraAppView>,
-    domain_rules: Vec<DomainRuleView>,
+    rules: Vec<RuleView>,
+    /// The apps the Rules pane's menus offer: those in rules, recent openers and chosen ones, by name.
+    rule_apps: Vec<RuleAppView>,
     zen_profile_path: Option<String>,
     config_path: String,
     config_unreadable: bool,
@@ -193,20 +219,44 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
             .into_iter()
             .map(|exe| ExtraAppView { name: paths::file_name(&exe).to_string(), exe })
             .collect(),
-        domain_rules: catalog
-            .domain_rule_rows()
+        rules: catalog
+            .rule_rows()
             .into_iter()
-            .map(|r| DomainRuleView {
-                domain: r.host,
+            .map(|r| RuleView {
+                index: r.index,
+                app_name: r.app.as_deref().map(system::exe_name),
+                app_icon: r.app.as_deref().and_then(|exe| state.icons.get(exe)),
+                app: r.app,
+                host: r.host,
                 target: r.target_id,
                 target_name: r.target_name,
-                is_host: r.is_host,
+                can_match: r.can_match,
             })
             .collect(),
+        rule_apps: rule_apps(state, catalog),
         zen_profile_path: catalog.zen_profile_path.clone(),
         config_path: prefs::config_path().display().to_string(),
         config_unreadable: catalog.config_is_unreadable,
         little_zen: catalog.little_zen.is_some(),
         accent: registry::accent_color(),
     }
+}
+
+/// The apps a rule can be for: the apps links came from lately, those rules name and the programs
+/// chosen in the pane, each once (paths compared ignoring case; the page picks an entry the same
+/// way), sorted by name. A recent opener comes first for the name its running program gave.
+fn rule_apps(state: &AppState, catalog: &CatalogState) -> Vec<RuleAppView> {
+    let recent = state.recent_openers.lock().map(|r| r.clone()).unwrap_or_default();
+    let chosen = state.chosen_rule_apps.lock().map(|c| c.clone()).unwrap_or_default();
+    let mut apps: Vec<RuleAppView> = Vec::new();
+    let named = catalog.rules.iter().filter_map(|r| r.app.clone()).map(|exe| (system::exe_name(&exe), exe));
+    let recent = recent.into_iter().filter_map(|o| o.app_ids.first().map(|exe| (o.name.clone(), exe.clone())));
+    let chosen = chosen.into_iter().map(|exe| (system::exe_name(&exe), exe));
+    for (name, id) in recent.chain(named).chain(chosen) {
+        if !apps.iter().any(|a| a.id.eq_ignore_ascii_case(&id)) {
+            apps.push(RuleAppView { id, name });
+        }
+    }
+    apps.sort_by_key(|a| a.name.to_lowercase());
+    apps
 }

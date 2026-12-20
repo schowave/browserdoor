@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { settings, type SettingsView, type TargetRowView } from "../lib/api";
+  import { settings, type RuleResult, type RuleView, type SettingsView, type TargetRowView } from "../lib/api";
   import { t } from "../lib/i18n";
   import TargetIcon from "../lib/TargetIcon.svelte";
 
-  type Tab = "general" | "targets" | "domains" | "advanced";
+  type Tab = "general" | "targets" | "rules" | "advanced";
 
   let view = $state<SettingsView | null>(null);
-  const tabs: Tab[] = ["general", "targets", "domains", "advanced"];
+  const tabs: Tab[] = ["general", "targets", "rules", "advanced"];
   const fromHash = location.hash.slice(1) as Tab;
   let tab = $state<Tab>(tabs.includes(fromHash) ? fromHash : "general");
   let recording = $state<string | null>(null);
@@ -18,10 +18,15 @@
   let menu = $state<{ row: TargetRowView; x: number; y: number } | null>(null);
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
-  // The Domains pane's new rule: the host being typed becomes a rule only on Add or Enter.
-  let draftDomain = $state("");
+  // The Rules pane's new rule: the app (null for any) and the host being typed become a rule only
+  // on Add or Enter.
+  let draftApp = $state<string | null>(null);
+  let draftHost = $state("");
   let draftTarget = $state<string | null>(null);
-  let refused = $state<string | null>(null);
+  /** Why the last rule edit was refused; null once one succeeds. */
+  let ruleError = $state<string | null>(null);
+  /** The value of the app menus' last item, which asks for a program instead of naming one. */
+  const CHOOSE = "\u0000choose";
   const newTarget = $derived(
     draftTarget !== null && view?.rows.some((r) => r.id === draftTarget) ? draftTarget : (view?.rows[0]?.id ?? null),
   );
@@ -93,35 +98,91 @@
     }
   }
 
-  // Domain rules (SPEC 4.1): the host the rule is for; null if the input names none (refused,
-  // nothing changes), undefined if the call failed.
-  async function setDomainRule(domain: string, target: string): Promise<string | null | undefined> {
+  // Rules (SPEC 4.1). Every part of a rule can be changed in its row: the app in its menu, the
+  // host in its field (Enter or leaving the field applies it), the target in its menu.
+
+  function refusal(app: string | null, host: string): string {
+    return !host.trim() && app === null
+      ? t("A rule needs an app, a host or both.")
+      : t("“{input}” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", {
+          input: host.trim(),
+        });
+  }
+
+  /** Applies a rule edit; false if it was refused (then `ruleError` says why) or failed. */
+  async function applyRule(p: Promise<RuleResult>, app: string | null, host: string): Promise<boolean> {
     try {
-      const r = await settings.setDomainRule(domain, target);
+      const r = await p;
       view = r.view;
-      return r.domain;
+      ruleError = r.index === null ? refusal(app, host) : null;
+      return r.index !== null;
     } catch (e) {
       console.error(e);
-      return undefined;
+      return false;
     }
   }
 
-  async function addDomainRule() {
-    const input = draftDomain.trim();
-    if (!input || newTarget === null) return;
-    const domain = await setDomainRule(input, newTarget);
-    if (domain) {
-      draftDomain = "";
-      refused = null;
-    } else if (domain === null) {
-      refused = input;
-    }
+  async function addRule() {
+    if (newTarget === null) return;
+    if (await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost)) draftHost = "";
   }
 
-  // A rule's menu goes back to its target if the rule didn't take the new one (a key written by
-  // hand that is no host name, or a failed call); the page keeps the value it last set otherwise.
-  async function setRuleTarget(select: HTMLSelectElement, domain: string, previous: string) {
-    if (!(await setDomainRule(domain, select.value))) select.value = previous;
+  /** The app menu's value for `app`: the offered App ID that equals it ignoring case, as rules match
+   * them; "" for any app. */
+  function appChoice(app: string | null): string {
+    if (app === null) return "";
+    const lower = app.toLowerCase();
+    return view?.ruleApps.find((a) => a.id.toLowerCase() === lower)?.id ?? app;
+  }
+
+  /** What an app menu now names: an app, null for any app, undefined if "Choose Program…" was cancelled. */
+  async function chosenApp(select: HTMLSelectElement): Promise<string | null | undefined> {
+    if (select.value !== CHOOSE) return select.value === "" ? null : select.value;
+    try {
+      const r = await settings.pickRuleApp();
+      view = r.view;
+      if (r.app !== null) return r.app;
+    } catch (e) {
+      console.error(e);
+    }
+    return undefined;
+  }
+
+  /** Shows `app` in the menu once the page has its options. Svelte doesn't write a value that didn't
+   * change back to the menu, so after "Choose Program…" picked the app it already named, the menu
+   * would stay on "Choose Program…". */
+  async function show(select: HTMLSelectElement, app: string | null) {
+    await tick();
+    select.value = appChoice(app);
+  }
+
+  async function setDraftApp(select: HTMLSelectElement) {
+    const app = await chosenApp(select);
+    if (app !== undefined) draftApp = app;
+    await show(select, draftApp);
+  }
+
+  async function setRuleApp(select: HTMLSelectElement, rule: RuleView) {
+    const app = await chosenApp(select);
+    const applied =
+      app !== undefined && (await applyRule(settings.editRule(rule.index, app, rule.host ?? ""), app, rule.host ?? ""));
+    await show(select, applied ? app : rule.app);
+  }
+
+  async function setRuleHost(input: HTMLInputElement, rule: RuleView) {
+    const host = input.value.trim();
+    if (host === (rule.host ?? "")) return;
+    if (!(await applyRule(settings.editRule(rule.index, rule.app, host), rule.app, host))) input.value = rule.host ?? "";
+  }
+
+  // A rule's target menu goes back to its target if the call failed.
+  async function setRuleTarget(select: HTMLSelectElement, rule: RuleView) {
+    try {
+      view = await settings.setRuleTarget(rule.index, select.value);
+    } catch (e) {
+      console.error(e);
+      select.value = rule.target;
+    }
   }
 
   function updateLine(v: SettingsView): string {
@@ -162,7 +223,7 @@
 {#if view}
   <div class="window" style:--accent={view.accent}>
     <div class="tabs" role="tablist" aria-label="Browserdoor">
-      {#each [["general", t("General")], ["targets", t("Targets")], ["domains", t("Domains")], ["advanced", t("Advanced")]] as [id, label] (id)}
+      {#each [["general", t("General")], ["targets", t("Targets")], ["rules", t("Rules")], ["advanced", t("Advanced")]] as [id, label] (id)}
         <button
           role="tab"
           class="subtle tab"
@@ -367,76 +428,108 @@
           <span class="secondary">{t("Drag to sort. Esc cancels a key, Delete removes it.")}</span>
         </div>
       </section>
-    {:else if tab === "domains"}
-      <section class="pane domains">
+    {:else if tab === "rules"}
+      <section class="pane rules">
         <p class="secondary">
           {t(
-            "Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual.",
+            "Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule.",
           )}
         </p>
-        <div class="list" role="list" aria-label={t("Domains")}>
-          {#each view.domainRules as rule (rule.domain)}
+        <div class="list" role="list" aria-label={t("Rules")}>
+          {#each view.rules as rule (`${rule.index}|${rule.app}|${rule.host}|${rule.target}`)}
             <div role="listitem" class="rule">
-              <span class="name" title={rule.domain}>{rule.domain}</span>
-              {#if !rule.isHost}
-                <!-- A key written by hand that is no host matches no link; it can only be removed. -->
-                <span
-                  class="secondary not-host"
-                  title={t("This rule matches no link. Remove it and add the host again.")}>{t("Not a host name")}</span
-                >
-              {:else}
-                <select
-                  aria-label={t("Target for {domain}", { domain: rule.domain })}
-                  value={rule.target}
-                  onchange={(e) => setRuleTarget(e.currentTarget, rule.domain, rule.target)}
-                >
-                  {#if rule.targetName === null}
-                    <option value={rule.target}>{t("Not found")}</option>
-                  {/if}
-                  {#each view.rows as row (row.id)}
-                    <option value={row.id}>{row.displayName}</option>
-                  {/each}
-                </select>
-              {/if}
+              <span class="app-icon">
+                {#if rule.appIcon}<img src={rule.appIcon} alt="" />{/if}
+              </span>
+              <select
+                class="app"
+                aria-label={t("App for rule {n}", { n: rule.index + 1 })}
+                title={rule.app ?? t("Any app")}
+                value={appChoice(rule.app)}
+                onchange={(e) => setRuleApp(e.currentTarget, rule)}
+              >
+                <option value="">{t("Any app")}</option>
+                {#each view.ruleApps as app (app.id)}
+                  <option value={app.id}>{app.name}</option>
+                {/each}
+                <option value={CHOOSE}>{t("Choose Program…")}</option>
+              </select>
+              <input
+                type="text"
+                class="host"
+                class:invalid={!rule.canMatch}
+                aria-label={t("Host for rule {n}", { n: rule.index + 1 })}
+                title={rule.canMatch
+                  ? (rule.host ?? t("Any host"))
+                  : t("This rule matches no link. Enter a host like vpn.example.com, or choose an app.")}
+                placeholder={rule.app === null ? t("Host, e.g. vpn.example.com") : t("Any host")}
+                value={rule.host ?? ""}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                onchange={(e) => setRuleHost(e.currentTarget, rule)}
+              />
+              <select
+                aria-label={t("Target for rule {n}", { n: rule.index + 1 })}
+                value={rule.target}
+                onchange={(e) => setRuleTarget(e.currentTarget, rule)}
+              >
+                {#if rule.targetName === null}
+                  <option value={rule.target}>{t("Not found")}</option>
+                {/if}
+                {#each view.rows as row (row.id)}
+                  <option value={row.id}>{row.displayName}</option>
+                {/each}
+              </select>
               <button
                 class="subtle remove"
                 title={t("Remove")}
-                aria-label={t("Remove {domain}", { domain: rule.domain })}
-                onclick={() => run(settings.removeDomainRule(rule.domain))}>✕</button
+                aria-label={t("Remove rule {n}", { n: rule.index + 1 })}
+                onclick={() => run(settings.removeRule(rule.index))}>✕</button
               >
             </div>
           {:else}
-            <p class="empty">{t("No domain rules")}</p>
+            <p class="empty">{t("No rules")}</p>
           {/each}
         </div>
         <form
           class="bar"
           onsubmit={(e) => {
             e.preventDefault();
-            addDomainRule();
+            addRule();
           }}
         >
+          <select
+            class="app"
+            aria-label={t("From")}
+            value={appChoice(draftApp)}
+            onchange={(e) => setDraftApp(e.currentTarget)}
+          >
+            <option value="">{t("Any app")}</option>
+            {#each view.ruleApps as app (app.id)}
+              <option value={app.id}>{app.name}</option>
+            {/each}
+            <option value={CHOOSE}>{t("Choose Program…")}</option>
+          </select>
           <input
             type="text"
-            class="domain"
+            class="host"
             aria-label={t("Host")}
-            placeholder={t("Host, e.g. vpn.example.com")}
-            bind:value={draftDomain}
-            oninput={() => (refused = null)}
+            placeholder={draftApp === null ? t("Host, e.g. vpn.example.com") : t("Host (optional)")}
+            bind:value={draftHost}
+            oninput={() => (ruleError = null)}
           />
           <select aria-label={t("Target")} value={newTarget} onchange={(e) => (draftTarget = e.currentTarget.value)}>
             {#each view.rows as row (row.id)}
               <option value={row.id}>{row.displayName}</option>
             {/each}
           </select>
-          <button type="submit" class="accent" disabled={!draftDomain.trim() || newTarget === null}>{t("Add")}</button>
+          <button type="submit" class="accent" disabled={(draftApp === null && !draftHost.trim()) || newTarget === null}
+            >{t("Add")}</button
+          >
         </form>
-        {#if refused}
-          <p class="error" role="alert">
-            {t("“{input}” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", {
-              input: refused,
-            })}
-          </p>
+        {#if ruleError}
+          <p class="error" role="alert">{ruleError}</p>
         {/if}
         {#if view.configUnreadable}
           <p class="error">{t("The configuration file can't be read; defaults are in use.")}</p>
@@ -739,7 +832,7 @@
     gap: 12px;
   }
 
-  .domains {
+  .rules {
     gap: 8px;
   }
 
@@ -760,9 +853,34 @@
     padding: 10px 6px;
   }
 
-  .not-host {
-    width: 200px;
+  .app-icon {
+    width: 20px;
+    height: 20px;
     flex: none;
+  }
+
+  .app-icon img {
+    width: 20px;
+    height: 20px;
+  }
+
+  .rule .host {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .rule .host:hover,
+  .rule .host:focus {
+    border-color: var(--control-border);
+    background: var(--control);
+  }
+
+  .rule .host.invalid {
+    color: #c42b1c;
+  }
+
+  select.app {
+    width: 160px;
   }
 
   select {
@@ -778,7 +896,7 @@
     flex: none;
   }
 
-  .domain {
+  .host {
     flex: 1;
     min-width: 0;
   }

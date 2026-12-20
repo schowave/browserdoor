@@ -58,11 +58,11 @@ struct ConfigTests {
         {"defaultTarget":"zen:{x}","future":true,"targets":{"zen:{x}":{"label":"X","hotkey":"x"}},"zen":{"profilePath":"/p"},
          "domainRules":{"vpn.example.com":"zen:{x}"}}
         """#
-        let config = try JSONDecoder().decode(Config.self, from: Data(json.utf8))
+        let config = try Config.decode(Data(json.utf8))
         #expect(config.defaultTarget == "zen:{x}")
         #expect(config.targets?["zen:{x}"]?.hotkey == "x")
         #expect(config.zen?.profilePath == "/p")
-        #expect(config.domainRules == ["vpn.example.com": "zen:{x}"])
+        #expect(config.rules == [Config.Rule(host: "vpn.example.com", target: "zen:{x}")])
     }
 
     @Test func missingFileIsEmptyConfig() throws {

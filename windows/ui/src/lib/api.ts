@@ -38,6 +38,10 @@ export interface PickerView {
   defaultRow: number | null;
   copied: boolean;
   configUnreadable: boolean;
+  /** The apps the links came from, by name; null if unknown. */
+  from: string | null;
+  /** Each of those apps with its program path, for the tooltip. */
+  fromTitle: string | null;
   /** Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1). */
   littleZen: boolean;
   accent: string;
@@ -63,15 +67,28 @@ export type UpdateStatus =
   | { kind: "available"; version: string; url: string }
   | { kind: "failed"; message: string };
 
-/** A domain rule (SPEC 4.1): links to `domain` open in `target` without the picker. */
-export interface DomainRuleView {
-  /** The host as the config has it. */
-  domain: string;
+/** A rule (SPEC 4.1): links from `app`, to `host`, or both, open in `target` without the picker. */
+export interface RuleView {
+  /** Its place in the list; edits name the rule by it. */
+  index: number;
+  /** The program path of the app it is for; null for any app. */
+  app: string | null;
+  appName: string | null;
+  appIcon: string | null;
+  /** The host as the config has it; null for any host. */
+  host: string | null;
   target: string;
   /** Null if the target isn't discovered right now. */
   targetName: string | null;
-  /** False for a key written by hand that is no host: it can only be removed. */
-  isHost: boolean;
+  /** False for a rule written by hand that matches no link, until it is edited. */
+  canMatch: boolean;
+}
+
+/** An app a rule can be for, as the Rules pane's menus offer it. */
+export interface RuleAppView {
+  /** The program path (the App ID). */
+  id: string;
+  name: string;
 }
 
 export interface SettingsView {
@@ -84,7 +101,9 @@ export interface SettingsView {
   update: UpdateStatus;
   rows: TargetRowView[];
   unlistedExtraApps: { exe: string; name: string }[];
-  domainRules: DomainRuleView[];
+  rules: RuleView[];
+  /** The apps the menus offer: those in rules, recent openers and chosen programs, by name. */
+  ruleApps: RuleAppView[];
   zenProfilePath: string | null;
   configPath: string;
   configUnreadable: boolean;
@@ -112,10 +131,16 @@ export interface HotkeyResult {
   previous: string | null;
 }
 
-export interface DomainRuleResult {
+export interface RuleResult {
   view: SettingsView;
-  /** The host the rule is for; null if the input names no host (nothing changed). */
-  domain: string | null;
+  /** The rule's index afterwards; null if refused (nothing changed). */
+  index: number | null;
+}
+
+export interface PickedApp {
+  view: SettingsView;
+  /** The program's path; null if cancelled. */
+  app: string | null;
 }
 
 export const settings = {
@@ -127,9 +152,14 @@ export const settings = {
   moveRow: (from: number, to: number) => invoke<SettingsView>("settings_move_row", { from, to }),
   addExtraApp: () => invoke<SettingsView>("settings_add_extra_app"),
   removeExtraApp: (exe: string) => invoke<SettingsView>("settings_remove_extra_app", { exe }),
-  setDomainRule: (domain: string, target: string) =>
-    invoke<DomainRuleResult>("settings_set_domain_rule", { domain, target }),
-  removeDomainRule: (domain: string) => invoke<SettingsView>("settings_remove_domain_rule", { domain }),
+  setRule: (ruleApp: string | null, host: string, target: string) =>
+    invoke<RuleResult>("settings_set_rule", { ruleApp, host, target }),
+  editRule: (index: number, ruleApp: string | null, host: string) =>
+    invoke<RuleResult>("settings_edit_rule", { index, ruleApp, host }),
+  setRuleTarget: (index: number, target: string) => invoke<SettingsView>("settings_set_rule_target", { index, target }),
+  removeRule: (index: number) => invoke<SettingsView>("settings_remove_rule", { index }),
+  /** "Choose Program…": an .exe a rule can be for. */
+  pickRuleApp: () => invoke<PickedApp>("settings_pick_rule_app"),
   setZenProfile: (path: string | null) => invoke<SettingsView>("settings_set_zen_profile", { path }),
   /** Asks, then sets Zen's default route for external links to the most recent space (SPEC 3.1). */
   turnOffLittleZen: () => invoke<SettingsView>("settings_turn_off_little_zen"),

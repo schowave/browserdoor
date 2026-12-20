@@ -88,13 +88,13 @@ Click a link in any app and the picker opens at the mouse pointer:
 | `⌘C` | Copy the URL(s) |
 | `Esc`, or a click outside the panel | Cancel |
 
-Links to a host that always belongs in one place can skip the picker: a domain rule opens them straight in their target (see [Configuration](#configuration)).
+Links that always belong in one place can skip the picker: a rule opens them straight in their target. A rule is for links to a host, links from an app (such as 1Password's sign-in with your company account), or both (see [Configuration](#configuration)).
 
 The menu bar icon has **Settings…** (⌘,) and **Check for Updates…**. If Browserdoor isn't your default browser, the menu tells you and offers to fix it. The app is in English or German, depending on your system language.
 
 ## Configuration
 
-Open **Settings…** from the menu bar, or run `browserdoor` while it's already running. Under *Targets* you can drag entries into a different order, hide them, rename them, give them a key and star the one `Enter` should open. **+** adds any app, **−** removes it again. *Domains* lists the hosts whose links skip the picker and the target each one opens in; type a host (or paste a link), pick the target and click **Add**. *General* has the default browser, login item and update check, *Advanced* the Zen profile and the config file.
+Open **Settings…** from the menu bar, or run `browserdoor` while it's already running. Under *Targets* you can drag entries into a different order, hide them, rename them, give them a key and star the one `Enter` should open. **+** adds any app, **−** removes it again. *Rules* lists the rules whose links skip the picker: the app each is for, its host and the target its links open in; pick an app or "Any app", type a host (or paste a link; optional once you picked an app), pick the target and click **Add**. Every part of a rule can be changed in its row afterwards. The picker shows which app a link came from ("from 1Password"). *General* has the default browser, login item and update check, *Advanced* the Zen profile and the config file.
 
 Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit that by hand or keep it in your dotfiles:
 
@@ -108,9 +108,10 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
     "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}": { "label": "Personal", "hotkey": "p" }
   },
   "zen": { "profilePath": null },
-  "domainRules": {
-    "vpn.example.com": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}"
-  }
+  "rules": [
+    { "host": "vpn.example.com", "target": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}" },
+    { "app": "com.1password.1password", "host": "login.microsoftonline.com", "target": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}" }
+  ]
 }
 ```
 
@@ -123,7 +124,8 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
 | `targets.<id>.label` | Display name for the target. |
 | `targets.<id>.hotkey` | A single key that opens this target. Targets without one get number keys. If two targets have the same key, the first one in the list keeps it. |
 | `zen.profilePath` | Zen profile to use when it isn't the default profile from `profiles.ini`. |
-| `domainRules` | Host → target ID. Links to exactly that host open in the target without the picker; `www.example.com` needs a rule of its own. If a link that arrives with them has no rule or another target, or the target is gone, the picker shows as usual. |
+| `rules` | Links that fit a rule open in its `target` without the picker. A rule names an `app` (the bundle ID of the app the link came from), a `host` (exactly that host; `www.example.com` needs a rule of its own), or both; the most specific one wins, then the first in the list. If a link that arrives with them fits no rule or another target, or the target is gone, the picker shows as usual. |
+| `domainRules` | Written by Browserdoor next to `rules`: the rules without an app, host → target ID, for 0.10.2 and older, which only know this key. Read only when `rules` is missing. |
 
 Target IDs come in four forms:
 

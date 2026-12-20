@@ -117,7 +117,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             if found.is_empty() {
                 app.dialog().message(t("The clipboard holds no web link.")).title("Browserdoor").show(|_| {});
             } else {
-                picker::present(app, found);
+                picker::present(app, found, None);
             }
         }
         "default" => registry::open_default_apps_settings(),

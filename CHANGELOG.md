@@ -2,6 +2,12 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## Unreleased
+
+- Rules can now be for the app a link came from: links from that app, or from that app to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other apps' Microsoft links still show the picker. The picker shows which app a link came from ("from 1Password").
+- The Domains pane is now **Rules**: each rule has an app ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards.
+- `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. For a while Browserdoor also keeps them as `domainRules`, so going back to 0.10.2 or earlier keeps your domain rules; only rules for an app are lost there.
+
 ## v0.10.2 – 2026-12-18
 
 - When macOS doesn't let Browserdoor read a browser's profiles, **Ask Again…** has macOS ask once more: click the notice in the picker, or use the new menu bar item "Ask Again for Browser Data…" or the button under Settings → Targets. It's also the way out after updating from 0.10.0 with Homebrew, where macOS blocked Chrome, Edge or Firefox without asking, because it still held the answers given to the old, differently signed version. macOS then asks about each browser again; the link you were opening comes back in the picker.

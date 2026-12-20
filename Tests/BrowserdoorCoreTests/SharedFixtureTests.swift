@@ -109,9 +109,70 @@ struct SharedFixtureTests {
             Target(id: $0, name: $0.uppercased(), kind: .app(URL(fileURLWithPath: "/Applications/\($0).app")))
         }
         for item in try Self.domainRuleCases().match {
-            let state = CatalogState(base: Config(domainRules: item.rules), targets: targets, configIsUnreadable: false)
+            // The fixture keeps 0.9.0's map, which the Windows app still reads; as rules it is the migration's.
+            let state = CatalogState(base: Config(rules: Config.migratingDomainRules(item.rules)), targets: targets,
+                                     configIsUnreadable: false)
             let links = try item.links.map { try #require(URL(string: $0)) }
             #expect(state.directTarget(for: links)?.id == item.target, "\(item.rules) \(item.links)")
+        }
+    }
+}
+
+/// `fixtures/rules/cases.json`: the move from 0.9.0's domainRules, and which rule a link follows.
+struct SharedRuleFixtureTests {
+    private struct Cases: Decodable {
+        struct Migrate: Decodable {
+            var domainRules: [String: String]
+            var rules: [Config.Rule]
+        }
+
+        struct Downgrade: Decodable {
+            var rules: [Config.Rule]
+            var domainRules: [String: String]?
+        }
+
+        struct Match: Decodable {
+            struct Case: Decodable {
+                var link: String
+                var opener: [String]?
+                var target: String?
+            }
+
+            var rules: [Config.Rule]
+            var cases: [Case]
+        }
+
+        var migrate: [Migrate]
+        var downgrade: [Downgrade]
+        var match: [Match]
+    }
+
+    private static func cases() throws -> Cases {
+        try JSONDecoder().decode(
+            Cases.self, from: Data(contentsOf: SharedFixtureTests.root.appendingPathComponent("rules/cases.json"))
+        )
+    }
+
+    @Test func migratesDomainRulesAsWindowsWill() throws {
+        for item in try Self.cases().migrate {
+            let json = try JSONEncoder().encode(["domainRules": item.domainRules])
+            #expect(try Config.decode(json).rules == item.rules, "\(item.domainRules)")
+        }
+    }
+
+    @Test func copiesRulesForOlderVersionsAsWindowsWill() throws {
+        for item in try Self.cases().downgrade {
+            #expect(Config.domainRulesForOlderVersions(item.rules) == item.domainRules, "\(item.rules)")
+        }
+    }
+
+    @Test func matchesRulesAsWindowsWill() throws {
+        for group in try Self.cases().match {
+            for item in group.cases {
+                let link = try #require(URL(string: item.link))
+                let opener = item.opener.map { Opener(pid: 1, executable: nil, bundleIds: $0, name: "opener") }
+                #expect(group.rules.target(for: link, from: opener) == item.target, "\(item.link) \(item.opener ?? [])")
+            }
         }
     }
 }

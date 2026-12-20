@@ -10,7 +10,12 @@ final class SettingsModel {
     /// Loaded targets plus the edits made here; saved on every change.
     var state: CatalogState {
         // The menu bar menu shows whether browsers are refused (SPEC 3.7).
-        didSet { BrowserDataAccess.note(state) }
+        didSet {
+            BrowserDataAccess.note(state)
+            if state.rules.map(\.app) != oldValue.rules.map(\.app) {
+                refreshRuleApps()
+            }
+        }
     }
 
     var isDefaultBrowser = false
@@ -22,8 +27,20 @@ final class SettingsModel {
     var selection: String?
     /// The row whose name field should take the focus ("Rename" in the context menu).
     var renaming: String?
-    /// The selected domain rule (its host) in the Domains pane.
-    var domainSelection: String?
+    /// The selected rule (its index) in the Rules pane.
+    var ruleSelection: Int?
+    /// Why the last rule edit was refused; nil once one succeeds.
+    var ruleError: String?
+    /// Apps picked with "Choose App…" in the Rules pane, offered in its menus from then on.
+    var chosenRuleApps: [String] = [] {
+        didSet { refreshRuleApps() }
+    }
+
+    /// The apps the Rules pane's menus offer, with names and icons, worked out once per change
+    /// (`refreshRuleApps`) instead of for every menu on every render.
+    private(set) var ruleApps: [RuleApp] = []
+    /// LaunchServices' answers for the apps looked up so far, by bundle ID; forgotten on `reload`.
+    @ObservationIgnored private var ruleAppCache: [String: RuleApp] = [:]
 
     private let environment = SystemEnvironment.forDiscovery()
     private var catalog: TargetCatalog {
@@ -42,6 +59,7 @@ final class SettingsModel {
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDefaultBrowser = DefaultBrowser.isBrowserdoor }
         }
+        refreshRuleApps()
     }
 
     /// When the targets were last discovered; coming back to the front right after doesn't
@@ -50,6 +68,9 @@ final class SettingsModel {
 
     func reload() {
         reloadTargets()
+        // Apps may have started, quit or been installed since the window was last in front.
+        ruleAppCache = [:]
+        refreshRuleApps()
         configError = state.configIsUnreadable ? L("config.json can't be read; saving here will replace it.") : nil
         isDefaultBrowser = DefaultBrowser.isBrowserdoor
         launchesAtLogin = CurrentInstallation.shared.launchesAtLogin
@@ -66,8 +87,8 @@ final class SettingsModel {
     private func reloadTargets() {
         state = catalog.load()
         loadedAt = Date()
-        if let selected = domainSelection, state.domainRules[selected] == nil {
-            domainSelection = nil
+        if let selected = ruleSelection, !state.rules.indices.contains(selected) {
+            ruleSelection = nil
         }
     }
 
@@ -180,31 +201,98 @@ final class SettingsModel {
         edit { $0.removeExtraApp(id) }
     }
 
-    /// Sends links to the host `input` names to a target, in place of any rule for that host.
-    /// - Returns: the host, or nil if `input` names none; then nothing changes or is saved.
+    /// Sends links from `app` (nil: any app) to the host `host` names (empty: any host) to a
+    /// target, in place of any rule for the same app and host.
+    /// - Returns: the rule's index, or nil if refused (`ruleError` says why); then nothing
+    ///   changes or is saved.
     @discardableResult
-    func setDomainRule(_ input: String, target id: String) -> String? {
+    func setRule(app: String?, host: String, target id: String) -> Int? {
         var edited = state
-        guard let host = edited.setDomainRule(input, target: id) else { return nil }
+        guard let index = edited.setRule(app: app, host: host, target: id) else {
+            ruleError = Self.refusal(app: app, host: host)
+            return nil
+        }
         edit { $0 = edited }
-        // The selected rule was one this replaced (the same host, written differently): select the new one.
-        if let selected = domainSelection, state.domainRules[selected] == nil {
-            domainSelection = host
-        }
-        return host
+        ruleSelection = index
+        ruleError = nil
+        return index
     }
 
-    func removeDomainRule(_ host: String) {
-        edit { $0.removeDomainRule(host) }
-        if domainSelection == host {
-            domainSelection = nil
+    /// Changes the app and host of the rule at `index`, keeping its target.
+    /// - Returns: false if refused (`ruleError` says why); then nothing changes or is saved.
+    @discardableResult
+    func editRule(at index: Int, app: String?, host: String) -> Bool {
+        var edited = state
+        guard let moved = edited.editRule(at: index, app: app, host: host) else {
+            ruleError = Self.refusal(app: app, host: host)
+            return false
+        }
+        edit { $0 = edited }
+        ruleSelection = moved
+        ruleError = nil
+        return true
+    }
+
+    /// Why a rule for `app` and `host` was refused.
+    private static func refusal(app: String?, host: String) -> String {
+        let typed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty && app == nil
+            ? L("A rule needs an app, a host or both.")
+            : L("“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", typed)
+    }
+
+    func setRuleTarget(at index: Int, to id: String) {
+        edit { $0.setRuleTarget(at: index, to: id) }
+    }
+
+    func removeRule(at index: Int) {
+        edit { $0.removeRule(at: index) }
+        ruleSelection = nil
+        ruleError = nil
+    }
+
+    func removeSelectedRule() {
+        if let index = ruleSelection {
+            removeRule(at: index)
         }
     }
 
-    func removeSelectedDomainRule() {
-        if let host = domainSelection {
-            removeDomainRule(host)
+    /// Works out `ruleApps`: the apps in rules or chosen, then the running ones, each once
+    /// (bundle IDs ignoring case, as rules match them), by name.
+    func refreshRuleApps() {
+        var seen = Set<String>()
+        let candidates = state.rules.compactMap(\.app) + chosenRuleApps
+            + NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+            .compactMap(\.bundleIdentifier)
+        ruleApps = candidates.filter { seen.insert($0.lowercased()).inserted }
+            .map(ruleApp(_:))
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The name and icon of the app with this bundle ID, looked up once.
+    func ruleApp(_ bundleId: String) -> RuleApp {
+        if let known = ruleAppCache[bundleId] {
+            return known
         }
+        let app = RuleApp(bundleId: bundleId)
+        ruleAppCache[bundleId] = app
+        return app
+    }
+
+    /// Asks for an app a rule should be for; its bundle ID (offered in the menus from then on),
+    /// or nil if cancelled.
+    func chooseRuleApp() -> String? {
+        let panel = NSOpenPanel()
+        panel.title = L("Choose an App")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url, let id = environment.appInfo(at: url)?.bundleId else { return nil }
+        if !chosenRuleApps.contains(id) {
+            chosenRuleApps.append(id)
+        }
+        return id
     }
 
     func chooseZenProfile() {
@@ -248,13 +336,13 @@ final class SettingsModel {
 
 // MARK: - Window
 
-/// The settings window: one pane per toolbar tab (General, Targets, Domains, Advanced), as in
+/// The settings window: one pane per toolbar tab (General, Targets, Rules, Advanced), as in
 /// most Mac apps. The window takes each pane's size and title; only Targets can be resized, and
 /// it keeps the size it was left at.
 @MainActor
 final class SettingsWindowController: NSObject, NSToolbarDelegate {
     enum Tab: String, CaseIterable {
-        case general, targets, domains, advanced
+        case general, targets, rules, advanced
     }
 
     private struct Pane {
@@ -300,8 +388,8 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
                            view: Self.host(GeneralTab(model: model, updates: UpdateChecker.shared)),
                            size: NSSize(width: 560, height: 300)),
             .targets: Pane(label: L("Targets"), symbol: "list.bullet", view: Self.host(TargetsTab(model: model)), size: nil),
-            .domains: Pane(label: L("Domains"), symbol: "globe", view: Self.host(DomainsTab(model: model)),
-                           size: NSSize(width: 560, height: 420)),
+            .rules: Pane(label: L("Rules"), symbol: "arrow.triangle.branch", view: Self.host(RulesTab(model: model)),
+                         size: NSSize(width: 640, height: 440)),
             .advanced: Pane(label: L("Advanced"), symbol: "slider.horizontal.3",
                             view: Self.host(AdvancedTab(model: model)), size: NSSize(width: 560, height: 260)),
         ]
@@ -701,14 +789,16 @@ private struct HotkeyRecorder: View {
     }
 }
 
-/// Domain rules (SPEC 4.1): hosts whose links open in their target without the picker.
-private struct DomainsTab: View {
+/// Rules (SPEC 4.1): links from an app, to a host, or both, open in their target without the picker.
+/// Every part of a rule can be changed in its row: the app in its menu, the host in its field
+/// (Return or leaving the field applies it), the target in its menu.
+private struct RulesTab: View {
     @Bindable var model: SettingsModel
+    /// The app a new rule is for; nil for any app.
+    @State private var draftApp: String?
     /// The host being typed; it becomes a rule only on Add or Return.
     @State private var draftHost = ""
     @State private var draftTarget: String?
-    /// What was typed when Add refused it.
-    @State private var refused: String?
 
     /// The target a new rule gets: the one chosen, else the first.
     private var newTarget: String? {
@@ -717,30 +807,30 @@ private struct DomainsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("Links to these hosts open in their target without the picker. A rule covers exactly one host, so www.example.com needs its own. If a link arrives with others that go elsewhere, or the target is gone, the picker shows as usual."))
+            Text(L("Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
-                List(selection: $model.domainSelection) {
-                    ForEach(model.state.domainRuleRows) { rule in
-                        DomainRuleView(rule: rule, model: model)
-                            .tag(rule.host as String?)
+                List(selection: $model.ruleSelection) {
+                    ForEach(model.state.ruleRows, id: \.self) { rule in
+                        RuleView(rule: rule, model: model)
+                            .tag(rule.index as Int?)
                     }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
-                .onDeleteCommand { model.removeSelectedDomainRule() }
+                .onDeleteCommand { model.removeSelectedRule() }
                 .overlay {
-                    if model.state.domainRuleRows.isEmpty {
-                        Text(L("No domain rules")).foregroundStyle(.secondary)
+                    if model.state.ruleRows.isEmpty {
+                        Text(L("No rules")).foregroundStyle(.secondary)
                     }
                 }
                 Divider()
                 HStack(spacing: 0) {
-                    Button { model.removeSelectedDomainRule() } label: {
+                    Button { model.removeSelectedRule() } label: {
                         Image(systemName: "minus").frame(width: 24, height: 20)
                     }
-                    .disabled(model.domainSelection == nil)
+                    .disabled(model.ruleSelection == nil)
                     .help(L("Remove the selected rule"))
                     .accessibilityLabel(L("Remove"))
                     Spacer()
@@ -750,7 +840,8 @@ private struct DomainsTab: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
             HStack {
-                TextField(L("Host, e.g. vpn.example.com"), text: $draftHost)
+                RuleAppMenu(app: draftApp, model: model, label: L("From")) { draftApp = $0 }
+                TextField(draftApp == nil ? L("Host, e.g. vpn.example.com") : L("Host (optional)"), text: $draftHost)
                     .onSubmit(add)
                     .accessibilityLabel(L("Host"))
                 Picker(L("Target"), selection: Binding(get: { newTarget }, set: { draftTarget = $0 })) {
@@ -759,15 +850,13 @@ private struct DomainsTab: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 200)
+                .frame(width: 150)
                 Button(L("Add"), action: add)
-                    .disabled(draftHost.trimmingCharacters(in: .whitespaces).isEmpty || newTarget == nil)
+                    .disabled((draftApp == nil && draftHost.trimmingCharacters(in: .whitespaces).isEmpty) || newTarget == nil)
             }
-            .onChange(of: draftHost) { refused = nil }
-            if let refused {
-                Text(L("“%@” isn't a host name. Enter one like vpn.example.com, without * or an IP address.", refused))
-                    .font(.callout)
-                    .foregroundStyle(.red)
+            .onChange(of: draftHost) { model.ruleError = nil }
+            if let error = model.ruleError {
+                Text(error).font(.callout).foregroundStyle(.red)
             } else if let error = model.configError {
                 Text(error).font(.callout).foregroundStyle(.red)
             }
@@ -776,50 +865,147 @@ private struct DomainsTab: View {
     }
 
     private func add() {
-        let input = draftHost.trimmingCharacters(in: .whitespaces)
-        guard !input.isEmpty, let target = newTarget else { return }
-        if let host = model.setDomainRule(input, target: target) {
+        guard let target = newTarget else { return }
+        if model.setRule(app: draftApp, host: draftHost, target: target) != nil {
             draftHost = ""
-            model.domainSelection = host
-        } else {
-            refused = input
         }
     }
 }
 
-/// One rule: its host as the config has it, and the target its links open in.
-private struct DomainRuleView: View {
-    let rule: DomainRuleRow
+/// An app a rule can be for: its bundle ID, and its name and icon from LaunchServices (the bundle
+/// ID and no icon if it isn't installed).
+@MainActor
+struct RuleApp: Identifiable {
+    let id: String
+    let name: String
+    /// At menu size: a menu draws an image at its own size and ignores SwiftUI's frame, and
+    /// NSWorkspace's icons are 32 pt, which a pop-up button clips.
+    let icon: NSImage?
+
+    init(bundleId: String) {
+        id = bundleId
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
+            name = bundleId
+            icon = nil
+            return
+        }
+        let name = FileManager.default.displayName(atPath: url.path)
+        self.name = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+        let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage
+        icon?.size = NSSize(width: 16, height: 16)
+        self.icon = icon
+    }
+}
+
+/// A menu of the apps a rule can be for: any app, the apps `ruleApps` offers, and
+/// "Choose App…", which asks for one. `onChange` gets the bundle ID, or nil for any app.
+private struct RuleAppMenu: View {
+    var app: String?
     let model: SettingsModel
+    var label: String
+    var onChange: (String?) -> Void
+
+    /// The last item: not an app, it asks for one.
+    private static let chooseTag = "\u{0}choose"
+
+    var body: some View {
+        // A closure, not `set: pick`: Swift 6.3 crashes generating the thunk for the method reference.
+        let choices = choices
+        // Rules match bundle IDs ignoring case, and the offered apps are each there once, in one
+        // spelling: the menu shows the app it names in whichever spelling.
+        let selected = app.map { app in choices.first { $0.id.caseInsensitiveCompare(app) == .orderedSame }?.id ?? app }
+        Picker(label, selection: Binding(get: { selected }, set: { pick($0) })) {
+            Text(L("Any app")).tag(String?.none)
+            Divider()
+            ForEach(choices) { choice in
+                Label {
+                    Text(choice.name)
+                } icon: {
+                    if let icon = choice.icon {
+                        Image(nsImage: icon)
+                    }
+                }
+                .tag(choice.id as String?)
+            }
+            Divider()
+            Text(L("Choose App…")).tag(Self.chooseTag as String?)
+        }
+        .labelsHidden()
+        .frame(width: 150)
+        .help(app ?? L("Links from any app"))
+    }
+
+    /// The offered apps, with this menu's own app even if no longer offered otherwise.
+    private var choices: [RuleApp] {
+        let offered = model.ruleApps
+        guard let app, !offered.contains(where: { $0.id.caseInsensitiveCompare(app) == .orderedSame }) else { return offered }
+        return [model.ruleApp(app)] + offered
+    }
+
+    private func pick(_ id: String?) {
+        guard id == Self.chooseTag else {
+            onChange(id)
+            return
+        }
+        if let chosen = model.chooseRuleApp() {
+            onChange(chosen)
+        }
+    }
+}
+
+/// One rule, every part editable: the app it is for, its host as the config has it, and the
+/// target its links open in.
+private struct RuleView: View {
+    let rule: RuleRow
+    let model: SettingsModel
+    @State private var host: String
+    @FocusState private var editingHost: Bool
+
+    init(rule: RuleRow, model: SettingsModel) {
+        self.rule = rule
+        self.model = model
+        _host = State(initialValue: rule.host ?? "")
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(rule.host)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(rule.host)
-            Spacer(minLength: 8)
-            if rule.isHost {
-                targetMenu
-            } else {
-                // A key written by hand that is no host matches no link; it can only be removed.
-                Text(L("Not a host name"))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 200, alignment: .leading)
-                    .help(L("This rule matches no link. Remove it and add the host again."))
+            RuleAppMenu(app: rule.app, model: model, label: L("App for this rule")) { app in
+                model.editRule(at: rule.index, app: app, host: rule.host ?? "")
             }
+            TextField(rule.app == nil ? L("Host, e.g. vpn.example.com") : L("Any host"), text: $host)
+                .textFieldStyle(.plain)
+                .focused($editingHost)
+                .onSubmit(applyHost)
+                .onChange(of: editingHost) { _, editing in
+                    if !editing {
+                        applyHost()
+                    }
+                }
+                .foregroundStyle(rule.canMatch ? .primary : Color.red)
+                .help(rule.canMatch ? (rule.host ?? L("Links to any host")) : L("This rule matches no link. Enter a host like vpn.example.com, or choose an app."))
+                .accessibilityLabel(L("Host"))
+            Spacer(minLength: 8)
+            targetMenu
         }
         .padding(.vertical, 2)
         .contextMenu {
-            Button(L("Remove")) { model.removeDomainRule(rule.host) }
+            Button(L("Remove")) { model.removeRule(at: rule.index) }
+        }
+    }
+
+    /// Applies the typed host if it changed; a refused one goes back to the rule's.
+    private func applyHost() {
+        let typed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != (rule.host ?? "") else { return }
+        if !model.editRule(at: rule.index, app: rule.app, host: typed) {
+            host = rule.host ?? ""
         }
     }
 
     private var targetMenu: some View {
-        Picker(L("Target for %@", rule.host), selection: Binding(
+        Picker(L("Target for %@", rule.host ?? rule.app.map { model.ruleApp($0).name } ?? ""), selection: Binding(
             get: { rule.targetID },
-            // A key written by hand is saved normalized now; the selection follows it.
-            set: { id in model.setDomainRule(rule.host, target: id) }
+            set: { id in model.setRuleTarget(at: rule.index, to: id) }
         )) {
             if rule.targetName == nil {
                 Text(L("Not found")).tag(rule.targetID)
@@ -829,7 +1015,7 @@ private struct DomainRuleView: View {
             }
         }
         .labelsHidden()
-        .frame(width: 200)
+        .frame(width: 150)
     }
 }
 

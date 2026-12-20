@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use browserdoor_core::config::{Rule, domain_rules_for_older_versions, migrating_domain_rules};
 use browserdoor_core::families::{ZenSpace, zen_spaces_from_session_file};
-use browserdoor_core::{CatalogState, Config, Target, TargetKind, domain_rules, zen_routing};
+use browserdoor_core::{CatalogState, Config, Opener, Target, TargetKind, domain_rules, rules, zen_routing};
 use serde::Deserialize;
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -116,9 +117,77 @@ fn matches_domain_rules_as_macos_does() {
         })
         .collect();
     for case in domain_rule_cases().matches {
-        let config = Config { domain_rules: Some(case.rules.clone()), ..Default::default() };
+        // The fixture keeps 0.2.0's map, as macOS 0.9.0 wrote it; as rules it is the migration's.
+        let config = Config { rules: Some(migrating_domain_rules(&case.rules)), ..Default::default() };
         let state = CatalogState::new(config, targets.clone(), false);
-        let target = state.direct_target(&case.links).map(|t| t.id.clone());
+        let target = state.direct_target(&case.links, &[]).map(|t| t.id.clone());
         assert_eq!(target, case.target, "{:?} {:?}", case.rules, case.links);
+    }
+}
+
+/// `fixtures/rules/cases.json`: the move from 0.2.0's domainRules, and which rule a link follows.
+#[derive(Deserialize)]
+struct RuleCases {
+    migrate: Vec<MigrateCase>,
+    downgrade: Vec<DowngradeCase>,
+    #[serde(rename = "match")]
+    matches: Vec<RuleMatchGroup>,
+}
+
+#[derive(Deserialize)]
+struct DowngradeCase {
+    rules: Vec<Rule>,
+    #[serde(rename = "domainRules")]
+    domain_rules: Option<BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize)]
+struct MigrateCase {
+    #[serde(rename = "domainRules")]
+    domain_rules: BTreeMap<String, String>,
+    rules: Vec<Rule>,
+}
+
+#[derive(Deserialize)]
+struct RuleMatchGroup {
+    rules: Vec<Rule>,
+    cases: Vec<RuleMatchCase>,
+}
+
+#[derive(Deserialize)]
+struct RuleMatchCase {
+    link: String,
+    opener: Option<Vec<String>>,
+    target: Option<String>,
+}
+
+fn rule_cases() -> RuleCases {
+    serde_json::from_slice(&fixture("rules/cases.json")).unwrap()
+}
+
+#[test]
+fn migrates_domain_rules_as_macos_does() {
+    for case in rule_cases().migrate {
+        let json = serde_json::json!({ "domainRules": case.domain_rules });
+        let config = Config::decode(json.to_string().as_bytes()).unwrap();
+        assert_eq!(config.rules.as_deref(), Some(case.rules.as_slice()), "{:?}", case.domain_rules);
+    }
+}
+
+#[test]
+fn copies_rules_for_older_versions_as_macos_does() {
+    for case in rule_cases().downgrade {
+        assert_eq!(domain_rules_for_older_versions(&case.rules), case.domain_rules, "{:?}", case.rules);
+    }
+}
+
+#[test]
+fn matches_rules_as_macos_does() {
+    for group in rule_cases().matches {
+        for case in group.cases {
+            let opener = case.opener.clone().map(|app_ids| Opener { app_ids, name: "opener".into() });
+            let target = rules::target_for(&group.rules, &case.link, opener.as_ref());
+            assert_eq!(target, case.target.as_deref(), "{} {:?}", case.link, case.opener);
+        }
     }
 }
