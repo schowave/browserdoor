@@ -112,7 +112,8 @@ jobs:
         id: gate
         run: |
           # The appcast is uploaded after the DMG, so its presence means both are complete.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx appcast.xml; then
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')" || assets=""
+          if grep -qx appcast.xml <<<"$assets"; then
             echo "The release already has appcast.xml; delete it (and the DMG) to rebuild."
             exit 0
           fi
