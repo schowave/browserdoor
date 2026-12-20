@@ -8,7 +8,11 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class SettingsModel {
     /// Loaded targets plus the edits made here; saved on every change.
-    var state: CatalogState
+    var state: CatalogState {
+        // The menu bar menu shows whether browsers are refused (SPEC 3.7).
+        didSet { BrowserDataAccess.note(state) }
+    }
+
     var isDefaultBrowser = false
     var launchesAtLogin = false
     var loginItemError: String?
@@ -25,7 +29,7 @@ final class SettingsModel {
     /// Apps picked with "Choose App…" in the Rules pane, offered in its menus from then on.
     var chosenRuleApps: [String] = []
 
-    private let environment = SystemEnvironment()
+    private let environment = SystemEnvironment.forDiscovery()
     private var catalog: TargetCatalog {
         TargetCatalog(environment: environment)
     }
@@ -33,21 +37,42 @@ final class SettingsModel {
     private var noticeReset: Task<Void, Never>?
 
     init() {
-        state = TargetCatalog(environment: SystemEnvironment()).load()
+        state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
+        BrowserDataAccess.note(state)
+        // After Ask Again (SPEC 3.7): show what macOS answered. Errors on screen stay.
+        NotificationCenter.default.addObserver(forName: BrowserDataAccess.didRead, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadTargets() }
+        }
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDefaultBrowser = DefaultBrowser.isBrowserdoor }
         }
     }
 
+    /// When the targets were last discovered; coming back to the front right after doesn't
+    /// discover again.
+    @ObservationIgnored private var loadedAt = Date.distantPast
+
     func reload() {
-        state = catalog.load()
-        if let selected = ruleSelection, !state.rules.indices.contains(selected) {
-            ruleSelection = nil
-        }
+        reloadTargets()
         configError = state.configIsUnreadable ? L("config.json can't be read; saving here will replace it.") : nil
         isDefaultBrowser = DefaultBrowser.isBrowserdoor
         launchesAtLogin = CurrentInstallation.shared.launchesAtLogin
         loginItemError = nil
+    }
+
+    /// Back in front while browsers were refused: discover again to show whether access was
+    /// allowed meanwhile (SPEC 3.7). Errors on screen stay.
+    func recheckAccess() {
+        guard !state.browsersWithoutAccess.isEmpty, Date().timeIntervalSince(loadedAt) > 1 else { return }
+        reloadTargets()
+    }
+
+    private func reloadTargets() {
+        state = catalog.load()
+        loadedAt = Date()
+        if let selected = ruleSelection, !state.rules.indices.contains(selected) {
+            ruleSelection = nil
+        }
     }
 
     /// Sets Zen's default route for external links to the most recent space, after asking
@@ -77,6 +102,9 @@ final class SettingsModel {
         do {
             try catalog.turnOffLittleZen(littleZen)
             reload()
+        } catch CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission {
+            // Zen's data is refused (SPEC 3.7): the warning came from the last copy.
+            configError = L("Browserdoor may not change Zen's setting until you allow access to Zen's data (Allow Access…).")
         } catch {
             configError = L("Couldn't change Zen's setting: %@", error.localizedDescription)
         }
@@ -348,6 +376,12 @@ final class SettingsWindowController: NSObject, NSToolbarDelegate {
         toolbar.delegate = self
         toolbar.displayMode = .iconAndLabel
         window.toolbar = toolbar
+        // Back from System Settings: show whether access to browser data was allowed (SPEC 3.7).
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model.recheckAccess()
+            }
+        }
         for name in [NSWindow.didEndLiveResizeNotification, NSWindow.willCloseNotification] {
             NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.rememberTargetsSize() }
@@ -505,6 +539,19 @@ private struct TargetsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !model.state.browsersWithoutAccess.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "lock.fill").foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                    Text(L("Browserdoor may not read the profiles of %@. macOS asks once per browser; allow it in System Settings.",
+                           ListFormatter.localizedString(byJoining: model.state.browsersWithoutAccess)))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button(L("Ask Again…")) { BrowserDataAccess.askAgain() }
+                    Button(L("Allow Access…")) { BrowserDataAccess.openSystemSettings() }
+                }
+            }
             if model.state.littleZen != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)

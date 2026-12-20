@@ -12,10 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             legacyLoginItem: SMAppServiceLoginItem(),
             port: SystemStartupPort()
         ).run()
+        BrowserDataAccess.holdReadsIfDue()
         StatusMenu.shared.openLinks = { [picker] links in picker.show(urls: links) }
         StatusMenu.shared.install()
         setUpMainMenu()
-        picker.prewarm()
         UpdateChecker.shared.startAutomaticChecks()
         UpgradeWatcher.shared.isBusy = { [picker] in picker.isBusy || SettingsWindowController.shared.isShowing }
         UpgradeWatcher.shared.start()
@@ -27,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DefaultBrowser.makeBrowserdoor()
         case .nothing:
             break
+        }
+        // Reading browser data first after the explanation, so macOS's questions follow it
+        // instead of coming unexplained at login (SPEC 3.7).
+        Task { [picker] in
+            await BrowserDataAccess.askIfDue()
+            picker.prewarm()
         }
     }
 

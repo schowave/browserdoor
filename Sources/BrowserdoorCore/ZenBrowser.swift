@@ -10,6 +10,10 @@ struct ZenBrowser: BrowserFamily {
         [Self.bundleId]
     }
 
+    func dataFolder(bundleId _: String, home: URL) -> URL? {
+        ZenProfile.defaultRoot(home: home)
+    }
+
     /// Spaces from the session file of the configured or default profile. Older Zen, an
     /// unreadable session or no spaces: one plain entry.
     func targets(app: URL, bundleId: String, discovery: Discovery) -> [Target] {

@@ -8,6 +8,8 @@ name: Release
 # Bottles already attached to the release (tarball plus JSON) are reused on a re-run, so the
 # formula's sha256 values stay valid; delete both assets to rebuild one.
 # Needs the secret TAP_GITHUB_TOKEN: a fine-grained token with contents:write on schowave/homebrew-tap.
+# With DEVELOPER_ID_CERT_P12 and DEVELOPER_ID_CERT_PASSWORD the bottles' app is signed with
+# Developer ID (hardened runtime), so macOS keeps what users allowed across updates.
 # The dmg job adds the download build (signed with Developer ID, notarized, updating itself with
 # Sparkle) and its appcast. The DMG is attached twice: Browserdoor-<version>.dmg, which the appcast
 # names, and Browserdoor.dmg, so releases/latest/download/Browserdoor.dmg (the homepage's download
@@ -137,21 +139,7 @@ jobs:
         id: keychain
         if: steps.gate.outputs.build == 'true'
         run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          password="$(uuidgen)"
-          printf '%s' "$DEVELOPER_ID_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$DEVELOPER_ID_CERT_PASSWORD" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/cert.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" login.keychain-db
-          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)"
-          if [ -z "$identity" ]; then
-            echo "::error::No Developer ID Application identity in DEVELOPER_ID_CERT_P12"
-            exit 1
-          fi
+          identity="$(.mise/tasks/import-identity "$RUNNER_TEMP/signing.keychain-db")"
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
       - name: Sign and pack the DMG
@@ -234,6 +222,8 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ENV_HINTS: "1"
+      DEVELOPER_ID_CERT_P12: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+      DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -256,9 +246,25 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Signed with Developer ID like the DMG, so macOS keeps what the user allowed (the browser
+      # data) across `brew upgrade`; an ad-hoc signature is a new app to macOS with every version.
+      # Without the certificate (a fork) the bottle stays ad hoc.
+      - name: Import the Developer ID certificate
+        id: keychain
+        if: steps.existing.outputs.found != 'true'
+        run: |
+          if [ -z "$DEVELOPER_ID_CERT_P12" ] || [ -z "$DEVELOPER_ID_CERT_PASSWORD" ]; then
+            echo "::warning::DEVELOPER_ID_CERT_P12 is not set; the bottle is signed ad hoc"
+            exit 0
+          fi
+          identity="$(.mise/tasks/import-identity "$RUNNER_TEMP/signing.keychain-db")"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
       - name: Build bottle
         if: steps.existing.outputs.found != 'true'
-        run: .mise/tasks/bottle browserdoor.rb "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" bottles
+        env:
+          IDENTITY: ${{ steps.keychain.outputs.identity }}
+        run: .mise/tasks/bottle browserdoor.rb "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}" bottles "$IDENTITY"
 
       - name: brew test
         if: steps.existing.outputs.found != 'true'
@@ -272,6 +278,10 @@ jobs:
           # A tarball without JSON is left over from an aborted run; the tap never points to it.
           gh release upload "$TAG" bottles/*.tar.gz --clobber
           gh release upload "$TAG" bottles/*.json
+
+      - name: Remove the signing keychain
+        if: always() && steps.keychain.outcome != 'skipped'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

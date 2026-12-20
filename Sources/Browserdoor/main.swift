@@ -3,7 +3,7 @@ import BrowserdoorCore
 
 // `Browserdoor --list-targets`: print the discovered targets and the command each would run, without UI.
 if CommandLine.arguments.dropFirst().contains("--list-targets") {
-    let state = TargetCatalog(environment: SystemEnvironment()).load()
+    let state = TargetCatalog(environment: SystemEnvironment.forDiscovery(waits: true)).load()
     print(state.listing(isRunning: SystemLaunchPort().isRunning))
     exit(0)
 }

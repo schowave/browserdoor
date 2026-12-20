@@ -51,7 +51,9 @@ final class PickerController: NSObject, NSWindowDelegate {
 
     /// Resolves all icons once so slow work (extracting Zen's icons) starts before the first link.
     func prewarm() {
-        for entry in TargetCatalog(environment: SystemEnvironment()).load().pickerEntries {
+        let state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
+        BrowserDataAccess.note(state)
+        for entry in state.pickerEntries {
             _ = IconProvider.shared.icon(for: entry.target)
         }
     }
@@ -71,7 +73,11 @@ final class PickerController: NSObject, NSWindowDelegate {
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
         let links: [URL], catalog: CatalogState
-        switch direct.arrive(urls, from: opener, discover: { TargetCatalog(environment: SystemEnvironment()).load() }) {
+        switch direct.arrive(urls, from: opener, discover: {
+            let state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
+            BrowserDataAccess.note(state)
+            return state
+        }) {
         case let .hold(number):
             hold(number)
             return
@@ -163,7 +169,13 @@ final class PickerController: NSObject, NSWindowDelegate {
         }
         panel.contentView = NSHostingView(rootView: PickerView(
             model: model,
-            onInput: { [weak self] input in self?.handle(input) }
+            onInput: { [weak self] input in self?.handle(input) },
+            onAskAgain: { [weak self] in
+                // The links come back in the picker once macOS's questions are answered.
+                let links = self?.model.session?.links ?? []
+                self?.close(returnFocus: false)
+                BrowserDataAccess.askAgain { self?.show(urls: links) }
+            }
         ))
         return panel
     }
@@ -219,6 +231,8 @@ final class PickerController: NSObject, NSWindowDelegate {
 struct PickerView: View {
     @Bindable var model: PickerModel
     var onInput: (PickerInput) -> Void
+    /// The notice about refused browser data was clicked.
+    var onAskAgain: () -> Void = {}
 
     var body: some View {
         if let session = model.session {
@@ -252,6 +266,17 @@ struct PickerView: View {
                 // Opens the settings on the Targets pane, which can turn Little Zen off (SPEC 3.1).
                 Button { onInput(.settingsButton) } label: {
                     Text(L("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…"))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+            }
+            if !session.browsersWithoutAccess.isEmpty {
+                // Has macOS ask again (SPEC 3.7).
+                Button { onAskAgain() } label: {
+                    Text(L("No access to the profiles of %@. Ask Again…",
+                           ListFormatter.localizedString(byJoining: session.browsersWithoutAccess)))
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.leading)

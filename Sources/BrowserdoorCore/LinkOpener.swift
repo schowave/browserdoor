@@ -44,7 +44,16 @@ public struct LinkOpener {
     /// counts as a web URL on the clipboard). Pass the result through `links(from:)`.
     public static func urls(inText text: String) -> [URL] {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
-        return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
+        return detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let url = match.url else { return nil }
+            // A link written without a scheme is `http` (SPEC 6.2); from macOS 27.3 the detector
+            // adds `https` instead.
+            guard let range = Range(match.range, in: text), !text[range].contains("://"),
+                  url.scheme == "https", var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            else { return url }
+            components.scheme = "http"
+            return components.url ?? url
+        }
     }
 
     /// Opens `links` in `target` with the commands its browser family gives, and brings the app

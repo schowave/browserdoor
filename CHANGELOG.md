@@ -6,7 +6,20 @@ What changed for people using Browserdoor. Each release on GitHub starts with it
 
 - Rules can now be for the app a link came from: links from that app, or from that app to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other apps' Microsoft links still show the picker. The picker shows which app a link came from ("from 1Password").
 - The Domains pane is now **Rules**: each rule has an app ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards.
-- `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. Going back to 0.9.0 after that loses them (it doesn't know `rules`).
+- `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. Going back to 0.10.2 or earlier after that loses them (it doesn't know `rules`).
+
+## v0.10.2 – 2026-12-18
+
+- When macOS doesn't let Browserdoor read a browser's profiles, **Ask Again…** has macOS ask once more: click the notice in the picker, or use the new menu bar item "Ask Again for Browser Data…" or the button under Settings → Targets. It's also the way out after updating from 0.10.0 with Homebrew, where macOS blocked Chrome, Edge or Firefox without asking, because it still held the answers given to the old, differently signed version. macOS then asks about each browser again; the link you were opening comes back in the picker.
+
+## v0.10.1 – 2026-12-18
+
+- Homebrew: macOS asked again after every `brew upgrade` whether Browserdoor may read your browsers' data, because each version was a new app to macOS. The Homebrew bottles are now signed with Developer ID like the download, so macOS keeps your answer across updates. You'll be asked once more after updating to this version.
+
+## v0.10.0 – 2026-12-18
+
+- macOS 27.3 asks before an app may read another app's data, once per browser. Browserdoor now explains first which browsers' profile lists it reads and why, then lets macOS ask, instead of the questions popping up unexplained while a link waits. A link never waits for such a question: until it's answered, or if access is refused, Browserdoor offers the profiles it read last, so your domain rules keep working. Browsers it may not read are named in the picker and under Settings → Targets, with **Allow Access…** leading to System Settings.
+- On macOS 27.3, "Open Link from Clipboard…" turned `example.com/x` into `https://example.com/x`; it's `http://example.com/x` again, as on Windows.
 
 ## v0.9.0 – 2026-12-10
 

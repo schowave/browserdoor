@@ -72,6 +72,10 @@ struct ChromiumFamily: BrowserFamily {
         ChromiumBrowser.known.map(\.bundleId)
     }
 
+    func dataFolder(bundleId: String, home: URL) -> URL? {
+        ChromiumBrowser.known.first { $0.bundleId == bundleId }?.localStateURL(home: home).deletingLastPathComponent()
+    }
+
     /// Profiles from `Local State`. A single profile keeps its `chromium:` ID but shows only the
     /// app name; an unreadable `Local State` gives one plain entry.
     func targets(app: URL, bundleId: String, discovery: Discovery) -> [Target] {

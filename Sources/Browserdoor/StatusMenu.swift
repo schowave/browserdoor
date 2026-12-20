@@ -133,6 +133,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             makeDefault.toolTip = L("Browserdoor isn't your default browser")
             menu.addItem(makeDefault)
         }
+        if !BrowserDataAccess.refused.isEmpty, !BrowserDataAccess.isAsking {
+            let names = ListFormatter.localizedString(byJoining: BrowserDataAccess.refused)
+            let askAgain = item(L("Ask Again for Browser Data…"), #selector(askAgainAction))
+            askAgain.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                                     accessibilityDescription: L("No access to the profiles of %@", names))
+            askAgain.toolTip = L("No access to the profiles of %@", names)
+            menu.addItem(askAgain)
+        }
         if case let .available(release) = UpdateChecker.shared.status {
             menu.addItem(item(L("Update to Browserdoor %@…", release.version.description), #selector(checkForUpdatesAction)))
         } else {
@@ -184,6 +192,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     // MARK: Actions
+
+    @objc private func askAgainAction() {
+        BrowserDataAccess.askAgain()
+    }
 
     @objc private func aboutAction() {
         About.show()

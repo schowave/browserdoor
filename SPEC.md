@@ -113,6 +113,17 @@ URLs reach the browsers as command-line arguments, so Browserdoor lets only `htt
 - **Opening** starts the browser directly (`CreateProcess`, detached, after `AllowSetForegroundWindow` so it may come forward): plain browsers `<exe> <url…>`, Chromium `--profile-directory=<dir>`, Firefox `-profile <dir>`, Zen `--space <uuid>` (one call per URL while Zen runs, all URLs in one call on a cold start; `--profile` as in 3.1). Zen is brought forward afterwards. "Zen runs" means a process with that image path exists; one whose path can't be read but whose name matches counts too.
 - **Incoming items** are the command-line arguments Windows passes: URLs, or paths of `.html`, `.htm` and `.xhtml` files, which become `file:` URLs. 3.5 applies unchanged.
 
+### 3.7 Access to browser data (macOS)
+
+macOS 27.3 guards other apps' data: Browserdoor reads a browser's data folder (Zen's `~/Library/Application Support/zen` and a Zen profile set in the config, a Chromium browser's data directory, Firefox's) only after the user allows it, once per browser; macOS asks the first time a file there is read and keeps the answer (System Settings → Privacy & Security → Files & Folders). The rules on top of discovery (`BrowserDataEnvironment`, macOS only):
+- **Ask with an explanation**: at the first launch, or the first launch on macOS 27.3 or later, a dialog names the installed browsers whose data Browserdoor reads and why, then reads them, waiting for each of macOS's questions. Browsers that stay refused are named, with a button to System Settings. Until the dialog is done, the picker and the settings read no browser data (they use the last copies), and the icons are prepared afterwards, so macOS's questions never come before the explanation. Without an installed browser to read, the dialog stays due.
+- **Last copy**: every file read is kept in `~/Library/Caches/<bundle ID>/Browser Data` (a changed copy of 1 MB or more, such as Zen's session file, is written again at most every 10 minutes; smaller ones, such as a profile group database and its WAL, stay current together). A file macOS refuses (EPERM; an ordinary file permission, EACCES, is no refusal), or that doesn't come in time because macOS is still asking, gives its last copy. One discovery waits 0.5 s in all, after that 20 ms per file, and doesn't read a file again while an earlier read of it still waits; so the targets and the rules pointing at them stay; without a copy the browser is a single entry as in 3.2–3.3. A missing file is missing and its copy is deleted. The picker and the settings never wait for macOS's question; `--list-targets` and the dialog do.
+- **Refused**: the browsers macOS refused during a discovery are named in the picker, under Settings → Targets and, with a warning sign, in the menu (6.2). **Ask Again…** (a click on the picker's notice, the menu item, the button in the settings) has macOS forget its answers about Browserdoor, only these (`tccutil reset SystemPolicyAppDataDetailed <bundle ID>`), and reads the browser data waiting for each question, as the dialog does; macOS keeps its answers per app, so it asks about every browser again. Only one runs at a time; it runs `tccutil` off the main thread; the picker's links come back in the picker afterwards; the settings reload; without a window left, Browserdoor gives the focus back. Browsers that stay refused are named with a button to System Settings. That is the way out of a refusal, and of answers given to a build signed differently (the ad-hoc Homebrew builds up to 0.10.0), which macOS blocks without asking. **Allow Access…** in the settings opens Privacy & Security → Files & Folders. The settings window looks again when it comes back to the front.
+
+macOS keeps the answer for an app signed with Developer ID (the download build and Homebrew bottles) across updates; an ad-hoc signature is a new app to macOS with every version (see 10.3).
+
+Windows has no such protection.
+
 ## 4. Picker
 
 A floating, borderless `NSPanel` at the mouse position, kept within the visible screen area (`PickerPlacement`).
@@ -205,6 +216,7 @@ Rebuilt every time it opens, from cheap queries only, so the status lines are cu
 - "About Browserdoor": the standard About panel with links to the repository and the license. With ⌥: "Report an Issue…", which opens GitHub's bug form with the Browserdoor and macOS versions filled in (`IssueReport`) and nothing else.
 - "Open Link from Clipboard…": the picker for the links on the clipboard, or their target if the rules send them all to one (see 4.1; no app opened them, so only rules without one apply) (URL objects, and the links the system's link detector finds in text, without surrounding punctuation; `example.com/x` becomes `http://example.com/x`), filtered like any incoming link. Enabled only while the clipboard holds a web link; from macOS 15.4 the system answers that without Browserdoor reading the clipboard (no privacy notice), before that any text enables it.
 - "Make Default Browser" with a warning sign, only when needed.
+- "Ask Again for Browser Data…" with a warning sign, only while the last discovery found browsers macOS refused (see 3.7); its tooltip names them.
 - "Update to Browserdoor X…" if an update is known, else "Check for Updates…".
 - "Settings…" (⌘,). With ⌥: "Show Configuration in Finder".
 - "Quit Browserdoor".
@@ -279,6 +291,7 @@ After an update, Browserdoor unregisters the path it last ran from (`lsregister 
 
 1. If Browserdoor is not the default browser, a dialog asks. On consent it calls `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` for http, and macOS shows its own confirmation.
 2. Autostart is turned on (see 8.3).
+3. On macOS 27.3 or later, the dialog about the browser data (see 3.7).
 
 The default browser is tied to the bundle ID, not the path.
 
@@ -320,6 +333,7 @@ Terms: see [GLOSSARY.md](GLOSSARY.md). The logic lives in a few deep modules in 
 | Module (BrowserdoorCore) | Owns | Seam / adapter |
 |---|---|---|
 | `TargetCatalog` | Config file (incl. unreadable), Zen profile path, discovery, picker entries (derived from the rows: order, hiding, names, keys), edits (sort, rename, key, hide, default, extra apps, Zen profile, rules: set, edit, retarget, remove; the state changes only through these), effective keys, Little Zen (`littleZen`, `turnOffLittleZen`), the target the rules open links in (`directTarget`), saving. `Config` is only the file format with loading (reading 0.9.0's `domainRules` as rules), merging on save and order | `BrowserEnvironment`: `SystemEnvironment` · `FakeEnvironment` |
+| `BrowserDataEnvironment` | Discovery's reads of browser data: the last copy for a file macOS refuses or is still asking about, which browsers were refused (`CatalogState.browsersWithoutAccess`), the data folders (`Discovery.dataFolders`), see 3.7 | `BrowserDataStore`: `BrowserDataCache` · `FakeBrowserDataStore` |
 | `ZenRouting` | Whether Zen sends links from other apps to Little Zen, and its routing file with that turned off (see 3.1). `MozLz4.compress` writes it | in-process |
 | `DomainRules` | What a typed host or a rule's `host` stands for, and which host a link goes to (see 4.1) | in-process |
 | `Rules` | Which rule a link from an opener follows (`[Config.Rule].target(for:from:)`), whether a rule can fit at all, whether two rules are for the same app and host. `Opener`: the App IDs that stand for the app a link came from, and its name (see 4.1) | in-process |
@@ -334,7 +348,7 @@ Terms: see [GLOSSARY.md](GLOSSARY.md). The logic lives in a few deep modules in 
 | `TargetIcons` | Icon per target: the app icon, only Zen spaces differ (emoji → SVG → initial letter); starts the extraction once per Zen version | `ZenIconCache`, extractor: `unzip` · Fake |
 | Parsers | `MozLz4`, `ZenSpaces`, `ZenProfile`, `ChromiumProfiles`, `FirefoxProfiles`, `WeblocParser` | in-process |
 
-App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon and menu), `About`, `OpenerLookup` (the app a link came from, from the Apple Event's sender), `PickerController` (opens the links in the target the rules send them to once no more follow, otherwise shows the session and where its links came from, runs effects), `Settings` (window, binds the edits of `CatalogState`), `UpdateChecker` (dialogs and the upgrade script; in the download build Sparkle's updater), `UpgradeWatcher` (restarts after `brew upgrade`), `IconProvider` (loads NSImages; observable, so open windows reload the Zen icons as soon as they are extracted), adapters (`SystemEnvironment`, `SystemLaunchPort`, `SystemStartupPort`, `SMAppServiceLoginItem`).
+App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon and menu), `About`, `OpenerLookup` (the app a link came from, from the Apple Event's sender), `PickerController` (opens the links in the target the rules send them to once no more follow, otherwise shows the session and where its links came from, runs effects), `Settings` (window, binds the edits of `CatalogState`), `UpdateChecker` (dialogs and the upgrade script; in the download build Sparkle's updater), `UpgradeWatcher` (restarts after `brew upgrade`), `BrowserDataAccess` (the dialog about browser data, see 3.7), `IconProvider` (loads NSImages; observable, so open windows reload the Zen icons as soon as they are extracted), adapters (`SystemEnvironment`, `SystemLaunchPort`, `SystemStartupPort`, `SMAppServiceLoginItem`).
 
 ### 9.1 Windows
 
@@ -361,7 +375,7 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 ### 10.3 Homebrew formula
 
 - The formula `browserdoor` lives in the tap `schowave/homebrew-tap` under `Formula/`.
-- On macOS 15 and later users get a bottle (Apple Silicon and Intel) and need no Xcode. Otherwise the formula builds from the release tarball (`depends_on xcode: 16` for building) and calls `.mise/tasks/install` directly with `PREFIX`, `VERSION`, `SWIFT_BUILD_FLAGS=--disable-sandbox` and `BIN_APP_PATH` (the stable `opt` path for `bin/browserdoor`, which uses `open -a`).
+- On macOS 15 and later users get a bottle (Apple Silicon and Intel) and need no Xcode. The release workflow signs the bottles' app with Developer ID and the hardened runtime (`bottle <formula> <root url> <out dir> <identity>`, checked in the packed bottle), like the download build: macOS recognizes the app by team and bundle ID, so what the user allowed (3.7) survives `brew upgrade`. Built from source it is signed ad hoc, and macOS asks again after every update. Otherwise the formula builds from the release tarball (`depends_on xcode: 16` for building) and calls `.mise/tasks/install` directly with `PREFIX`, `VERSION`, `SWIFT_BUILD_FLAGS=--disable-sandbox` and `BIN_APP_PATH` (the stable `opt` path for `bin/browserdoor`, which uses `open -a`).
 - The template `packaging/homebrew/browserdoor.rb` has `@URL@`, `@VERSION@` and `@SHA256@`; `render-formula` fills them in, `check-formula` checks the result. Only the release workflow writes the `bottle do` block. The formula test also checks the app's code signature, so relocating a bottle can't damage it.
 
 ### 10.4 Homepage

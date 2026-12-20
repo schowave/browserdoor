@@ -41,7 +41,8 @@ class Browserdoor < Formula
   test do
     assert_path_exists prefix/"Browserdoor.app/Contents/MacOS/Browserdoor"
     assert_path_exists prefix/"Browserdoor.app/Contents/Resources/AppIcon.icns"
-    # A bottle must not break the app's (ad-hoc) signature when Homebrew relocates it.
+    # A bottle must not break the app's signature (Developer ID in bottles, ad hoc from source)
+    # when Homebrew relocates it.
     system "codesign", "--verify", prefix/"Browserdoor.app"
     assert_match "open -a \"#{opt_prefix}/Browserdoor.app\"", (bin/"browserdoor").read
     assert_equal "browserdoor", (bin/"doorman").readlink.to_s
