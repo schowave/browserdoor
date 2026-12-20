@@ -2,7 +2,7 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
-## Unreleased
+## 0.3.0 – 2026-12-20
 
 - Rules can now be for the program a link came from: links from that program, or from that program to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other programs' Microsoft links still show the picker. The picker shows which program a link came from ("from 1Password").
 - The Domains tab is now **Rules**: each rule has a program ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards. The program menu offers the programs links came from lately, or any `.exe` you choose. A rule for a program that updates itself into a new folder (Slack, Discord, Teams) keeps working after an update.
