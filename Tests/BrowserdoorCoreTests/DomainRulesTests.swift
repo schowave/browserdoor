@@ -165,15 +165,16 @@ struct DomainRulesTests {
         #expect(state.directTarget(for: links("https://vpn.example.com/"))?.id == "zen:{bbbb}")
     }
 
-    @Test func theFileKeepsDomainRulesUntilTheFirstSaveWhichWritesOnlyRules() throws {
+    @Test func theFileKeepsDomainRulesUntilTheFirstSaveWhichWritesRulesAndACopyForOlderVersions() throws {
         let legacy = #"{"defaultTarget": "zen:{aaaa}", "domainRules": {"vpn.example.com": "zen:{aaaa}"}}"#
         try write(legacy)
         var state = catalog().load()
         #expect(try String(contentsOf: configURL, encoding: .utf8) == legacy)
         state.setRule(app: "com.1password.1password", host: "login.microsoftonline.com", target: "zen:{bbbb}")
         try catalog().save(state)
-        let text = try String(contentsOf: configURL, encoding: .utf8)
-        #expect(!text.contains("domainRules"))
+        // 0.10.2 and older read the copy: the domain rule, not the opener rule they can't express.
+        let file = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? [String: Any]
+        #expect(file?["domainRules"] as? [String: String] == ["vpn.example.com": "zen:{aaaa}"])
         let saved = try Config.load(from: configURL)
         #expect(saved.defaultTarget == "zen:{aaaa}")
         #expect(saved.rules == [

@@ -65,6 +65,23 @@ struct LegacyRules {
     domain_rules: Option<BTreeMap<String, String>>,
 }
 
+/// The copy of `rules` that a save writes as `domainRules` for versions before `rules` (Windows
+/// 0.2.0): those drop `rules` when they save, and would lose every rule. The rules without an
+/// app, host as written → target; of rules for the same host only the first, which is the one
+/// that wins. None without such rules. To be removed (issue #18).
+pub fn domain_rules_for_older_versions(rules: &[Rule]) -> Option<BTreeMap<String, String>> {
+    let mut hosts = std::collections::HashSet::new();
+    let mut copy = BTreeMap::new();
+    for rule in rules.iter().filter(|r| r.app.is_none()) {
+        if let Some(host) = &rule.host
+            && hosts.insert(crate::domain_rules::normalize(host).unwrap_or_else(|| host.clone()))
+        {
+            copy.insert(host.clone(), rule.target.clone());
+        }
+    }
+    (!copy.is_empty()).then_some(copy)
+}
+
 /// The `domainRules` of 0.2.0 as rules: one per key, host as written, in the order 0.2.0 read them
 /// (sorted by UTF-8 bytes, as the map is), so of two keys for the same host the first still wins.
 pub fn migrating_domain_rules(domain_rules: &BTreeMap<String, String>) -> Vec<Rule> {
@@ -100,7 +117,7 @@ impl Config {
     }
 
     /// The config in `data`. A file without `rules` but with the `domainRules` of 0.2.0 gets those
-    /// as rules; saving then writes only `rules`. With both, `rules` wins, so a rule removed since
+    /// as rules; saving then writes `rules` (and a copy for older versions, see [`Config::save`]). With both, `rules` wins, so a rule removed since
     /// doesn't come back. Malformed `domainRules` make the file unreadable, as they did in 0.2.0.
     pub fn decode(data: &[u8]) -> Result<Config, serde_json::Error> {
         let mut config: Config = serde_json::from_slice(data)?;
@@ -112,12 +129,18 @@ impl Config {
         Ok(config)
     }
 
-    /// Pretty, key-sorted JSON (as on macOS), written atomically.
+    /// Pretty, key-sorted JSON (as on macOS), written atomically, with
+    /// [`domain_rules_for_older_versions`] as `domainRules`.
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(ConfigError::Io)?;
         }
-        let value = serde_json::to_value(self).map_err(ConfigError::Json)?;
+        let mut value = serde_json::to_value(self).map_err(ConfigError::Json)?;
+        if let (Some(copy), Some(object)) =
+            (domain_rules_for_older_versions(self.rules.as_deref().unwrap_or_default()), value.as_object_mut())
+        {
+            object.insert("domainRules".into(), serde_json::to_value(copy).map_err(ConfigError::Json)?);
+        }
         let mut text = serde_json::to_string_pretty(&sorted(value)).map_err(ConfigError::Json)?;
         text.push('\n');
         let tmp = path.with_extension("json.tmp");
@@ -205,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn domain_rules_are_read_as_rules_until_the_first_save_writes_only_rules() {
+    fn domain_rules_are_read_as_rules_and_saved_as_rules_with_a_copy_for_older_versions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.json");
         std::fs::write(&path, r#"{"domainRules":{"vpn.example.com":"a","VPN.example.com":"b"}}"#).unwrap();
@@ -216,8 +239,9 @@ mod tests {
         );
         c.rules.as_mut().unwrap().push(rule(Some(r"C:\Vault\vault.exe"), None, "a"));
         c.save(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("domainRules"));
+        // 0.2.0 reads the copy: the first rule for the host, the one that wins; not the app's rule.
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["domainRules"], serde_json::json!({ "VPN.example.com": "b" }));
         assert_eq!(Config::load(&path).unwrap(), c);
         // With both keys, rules win.
         std::fs::write(&path, r#"{"rules":[],"domainRules":{"vpn.example.com":"a"}}"#).unwrap();

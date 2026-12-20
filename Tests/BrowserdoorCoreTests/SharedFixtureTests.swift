@@ -126,6 +126,11 @@ struct SharedRuleFixtureTests {
             var rules: [Config.Rule]
         }
 
+        struct Downgrade: Decodable {
+            var rules: [Config.Rule]
+            var domainRules: [String: String]?
+        }
+
         struct Match: Decodable {
             struct Case: Decodable {
                 var link: String
@@ -138,6 +143,7 @@ struct SharedRuleFixtureTests {
         }
 
         var migrate: [Migrate]
+        var downgrade: [Downgrade]
         var match: [Match]
     }
 
@@ -151,6 +157,12 @@ struct SharedRuleFixtureTests {
         for item in try Self.cases().migrate {
             let json = try JSONEncoder().encode(["domainRules": item.domainRules])
             #expect(try Config.decode(json).rules == item.rules, "\(item.domainRules)")
+        }
+    }
+
+    @Test func copiesRulesForOlderVersionsAsWindowsWill() throws {
+        for item in try Self.cases().downgrade {
+            #expect(Config.domainRulesForOlderVersions(item.rules) == item.domainRules, "\(item.rules)")
         }
     }
 

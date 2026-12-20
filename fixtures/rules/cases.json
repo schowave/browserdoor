@@ -1,5 +1,5 @@
 {
-  "about": "Rules (SPEC 4.1), for both apps' tests. migrate: a config with the domainRules of 0.9.0 and no rules, and the rules it is read as. match: the target the rules send one link to when an app with these IDs opened it (opener null: unknown), or null for the picker. App IDs are compared ignoring case; hosts as in domain-rules/cases.json.",
+  "about": "Rules (SPEC 4.1), for both apps' tests. migrate: a config with the domainRules of 0.9.0 and no rules, and the rules it is read as. downgrade: rules, and the domainRules a save also writes for versions before rules (null: no key; to be removed with issue #18). match: the target the rules send one link to when an app with these IDs opened it (opener null: unknown), or null for the picker. App IDs are compared ignoring case; hosts as in domain-rules/cases.json.",
   "migrate": [
     { "domainRules": {}, "rules": [] },
     {
@@ -10,6 +10,23 @@
         { "host": "mail.example.com", "target": "b" },
         { "host": "vpn.example.com", "target": "a" }
       ]
+    }
+  ],
+  "downgrade": [
+    { "rules": [], "domainRules": null },
+    { "rules": [{ "app": "com.example.vault", "target": "a" }], "domainRules": null },
+    {
+      "rules": [
+        { "host": "vpn.example.com", "target": "a" },
+        { "app": "com.example.vault", "host": "login.example.com", "target": "b" },
+        { "app": "com.example.vault", "target": "c" },
+        { "host": "VPN.Example.com.", "target": "d" },
+        { "host": "mail.example.com", "target": "e" },
+        { "host": "*.example.com", "target": "f" },
+        { "host": "*.example.com", "target": "g" },
+        { "target": "h" }
+      ],
+      "domainRules": { "vpn.example.com": "a", "mail.example.com": "e", "*.example.com": "f" }
     }
   ],
   "match": [

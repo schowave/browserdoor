@@ -510,7 +510,7 @@ fn malformed_rules_make_the_config_unreadable() {
 }
 
 #[test]
-fn domain_rules_of_0_2_0_are_rules_until_the_first_save_which_writes_only_rules() {
+fn domain_rules_of_0_2_0_are_rules_until_the_first_save_which_writes_rules_and_a_copy_for_0_2_0() {
     let env = windows();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
@@ -524,7 +524,9 @@ fn domain_rules_of_0_2_0_are_rules_until_the_first_save_which_writes_only_rules(
     assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
     state.set_rule(Some(VAULT), "login.example.com", "zen:{h}");
     catalog.save(&state).unwrap();
-    assert!(!std::fs::read_to_string(&path).unwrap().contains("domainRules"));
+    // 0.2.0 reads the copy: the rule for the host that wins, not the opener rule it can't express.
+    let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(file["domainRules"], serde_json::json!({ "VPN.example.com": "zen:{h}" }));
     let saved = Config::load(&path).unwrap();
     assert_eq!(saved.default_target.as_deref(), Some("zen:{w}"));
     assert_eq!(

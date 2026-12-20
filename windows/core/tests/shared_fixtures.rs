@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use browserdoor_core::config::{Rule, migrating_domain_rules};
+use browserdoor_core::config::{Rule, domain_rules_for_older_versions, migrating_domain_rules};
 use browserdoor_core::families::{ZenSpace, zen_spaces_from_session_file};
 use browserdoor_core::{CatalogState, Config, Opener, Target, TargetKind, domain_rules, rules, zen_routing};
 use serde::Deserialize;
@@ -129,8 +129,16 @@ fn matches_domain_rules_as_macos_does() {
 #[derive(Deserialize)]
 struct RuleCases {
     migrate: Vec<MigrateCase>,
+    downgrade: Vec<DowngradeCase>,
     #[serde(rename = "match")]
     matches: Vec<RuleMatchGroup>,
+}
+
+#[derive(Deserialize)]
+struct DowngradeCase {
+    rules: Vec<Rule>,
+    #[serde(rename = "domainRules")]
+    domain_rules: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +171,13 @@ fn migrates_domain_rules_as_macos_does() {
         let json = serde_json::json!({ "domainRules": case.domain_rules });
         let config = Config::decode(json.to_string().as_bytes()).unwrap();
         assert_eq!(config.rules.as_deref(), Some(case.rules.as_slice()), "{:?}", case.domain_rules);
+    }
+}
+
+#[test]
+fn copies_rules_for_older_versions_as_macos_does() {
+    for case in rule_cases().downgrade {
+        assert_eq!(domain_rules_for_older_versions(&case.rules), case.domain_rules, "{:?}", case.rules);
     }
 }
 

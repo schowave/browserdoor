@@ -73,8 +73,8 @@ public struct Config: Codable, Equatable, Sendable {
     }
 
     /// The config in `data`. A file without `rules` but with the `domainRules` of 0.9.0 gets
-    /// those as rules; saving then writes only `rules`. With both, `rules` wins, so a rule
-    /// removed since doesn't come back. Malformed `domainRules` make the file unreadable, as
+    /// those as rules; saving then writes `rules` (and a copy for older versions, see `save`).
+    /// With both, `rules` wins, so a rule removed since doesn't come back. Malformed `domainRules` make the file unreadable, as
     /// they did in 0.9.0.
     public static func decode(_ data: Data) throws -> Config {
         var config = try JSONDecoder().decode(Config.self, from: data)
@@ -90,17 +90,46 @@ public struct Config: Codable, Equatable, Sendable {
         domainRules.keys.sorted(by: DomainRules.precedes).map { Rule(host: $0, target: domainRules[$0]!) }
     }
 
+    /// The copy of `rules` that a save writes as `domainRules` for versions before `rules`
+    /// (macOS 0.10.2 and older): those drop `rules` when they save, and would lose every rule.
+    /// The rules without an app, host as written → target; of rules for the same host only the
+    /// first, which is the one that wins. Nil without such rules. To be removed (issue #18).
+    public static func domainRulesForOlderVersions(_ rules: [Rule]) -> [String: String]? {
+        var hosts = Set<String>()
+        var copy: [String: String] = [:]
+        for rule in rules where rule.app == nil {
+            if let host = rule.host, hosts.insert(DomainRules.normalize(host) ?? host).inserted {
+                copy[host] = rule.target
+            }
+        }
+        return copy.isEmpty ? nil : copy
+    }
+
     /// What 0.9.0 wrote and later versions only read.
     private struct LegacyRules: Decodable {
         var domainRules: [String: String]?
     }
 
-    /// Writes the config as pretty, key-sorted JSON (stable diffs for dotfiles), atomically.
+    /// The file's content: the config, and the copy of its rules for older versions.
+    private struct Saved: Encodable {
+        let config: Config
+
+        enum Key: CodingKey { case domainRules }
+
+        func encode(to encoder: Encoder) throws {
+            try config.encode(to: encoder)
+            var container = encoder.container(keyedBy: Key.self)
+            try container.encodeIfPresent(Config.domainRulesForOlderVersions(config.rules ?? []), forKey: .domainRules)
+        }
+    }
+
+    /// Writes the config as pretty, key-sorted JSON (stable diffs for dotfiles), atomically,
+    /// with `domainRulesForOlderVersions` as `domainRules`.
     public func save(to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(self).write(to: url, options: .atomic)
+        try encoder.encode(Saved(config: self)).write(to: url, options: .atomic)
     }
 }
 

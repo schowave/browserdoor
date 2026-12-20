@@ -108,9 +108,10 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
     "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}": { "label": "Personal", "hotkey": "p" }
   },
   "zen": { "profilePath": null },
-  "domainRules": {
-    "vpn.example.com": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}"
-  }
+  "rules": [
+    { "host": "vpn.example.com", "target": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}" },
+    { "app": "com.1password.1password", "host": "login.microsoftonline.com", "target": "zen:{b4ac0402-9e47-4873-89b6-5dfeffe77a7e}" }
+  ]
 }
 ```
 
@@ -123,7 +124,8 @@ Everything ends up in `~/.config/browserdoor/config.json`, so you can also edit 
 | `targets.<id>.label` | Display name for the target. |
 | `targets.<id>.hotkey` | A single key that opens this target. Targets without one get number keys. If two targets have the same key, the first one in the list keeps it. |
 | `zen.profilePath` | Zen profile to use when it isn't the default profile from `profiles.ini`. |
-| `domainRules` | Host → target ID. Links to exactly that host open in the target without the picker; `www.example.com` needs a rule of its own. If a link that arrives with them has no rule or another target, or the target is gone, the picker shows as usual. |
+| `rules` | Links that fit a rule open in its `target` without the picker. A rule names an `app` (the bundle ID of the app the link came from), a `host` (exactly that host; `www.example.com` needs a rule of its own), or both; the most specific one wins, then the first in the list. If a link that arrives with them fits no rule or another target, or the target is gone, the picker shows as usual. |
+| `domainRules` | Written by Browserdoor next to `rules`: the rules without an app, host → target ID, for 0.10.2 and older, which only know this key. Read only when `rules` is missing. |
 
 Target IDs come in four forms:
 
