@@ -10,7 +10,12 @@ final class SettingsModel {
     /// Loaded targets plus the edits made here; saved on every change.
     var state: CatalogState {
         // The menu bar menu shows whether browsers are refused (SPEC 3.7).
-        didSet { BrowserDataAccess.note(state) }
+        didSet {
+            BrowserDataAccess.note(state)
+            if state.rules.map(\.app) != oldValue.rules.map(\.app) {
+                refreshRuleApps()
+            }
+        }
     }
 
     var isDefaultBrowser = false
@@ -27,7 +32,15 @@ final class SettingsModel {
     /// Why the last rule edit was refused; nil once one succeeds.
     var ruleError: String?
     /// Apps picked with "Choose App…" in the Rules pane, offered in its menus from then on.
-    var chosenRuleApps: [String] = []
+    var chosenRuleApps: [String] = [] {
+        didSet { refreshRuleApps() }
+    }
+
+    /// The apps the Rules pane's menus offer, with names and icons, worked out once per change
+    /// (`refreshRuleApps`) instead of for every menu on every render.
+    private(set) var ruleApps: [RuleApp] = []
+    /// LaunchServices' answers for the apps looked up so far, by bundle ID; forgotten on `reload`.
+    @ObservationIgnored private var ruleAppCache: [String: RuleApp] = [:]
 
     private let environment = SystemEnvironment.forDiscovery()
     private var catalog: TargetCatalog {
@@ -46,6 +59,7 @@ final class SettingsModel {
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isDefaultBrowser = DefaultBrowser.isBrowserdoor }
         }
+        refreshRuleApps()
     }
 
     /// When the targets were last discovered; coming back to the front right after doesn't
@@ -54,6 +68,9 @@ final class SettingsModel {
 
     func reload() {
         reloadTargets()
+        // Apps may have started, quit or been installed since the window was last in front.
+        ruleAppCache = [:]
+        refreshRuleApps()
         configError = state.configIsUnreadable ? L("config.json can't be read; saving here will replace it.") : nil
         isDefaultBrowser = DefaultBrowser.isBrowserdoor
         launchesAtLogin = CurrentInstallation.shared.launchesAtLogin
@@ -240,15 +257,27 @@ final class SettingsModel {
         }
     }
 
-    /// The apps a rule's From menu offers: those in rules or chosen, then the running ones, by name.
-    var ruleAppChoices: [String] {
+    /// Works out `ruleApps`: the apps in rules or chosen, then the running ones, each once
+    /// (bundle IDs ignoring case, as rules match them), by name.
+    func refreshRuleApps() {
         var seen = Set<String>()
         let candidates = state.rules.compactMap(\.app) + chosenRuleApps
             + NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
             .compactMap(\.bundleIdentifier)
-        return candidates.filter { seen.insert($0.lowercased()).inserted }
-            .sorted { RuleApp.name(of: $0).localizedStandardCompare(RuleApp.name(of: $1)) == .orderedAscending }
+        ruleApps = candidates.filter { seen.insert($0.lowercased()).inserted }
+            .map(ruleApp(_:))
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The name and icon of the app with this bundle ID, looked up once.
+    func ruleApp(_ bundleId: String) -> RuleApp {
+        if let known = ruleAppCache[bundleId] {
+            return known
+        }
+        let app = RuleApp(bundleId: bundleId)
+        ruleAppCache[bundleId] = app
+        return app
     }
 
     /// Asks for an app a rule should be for; its bundle ID (offered in the menus from then on),
@@ -843,30 +872,32 @@ private struct RulesTab: View {
     }
 }
 
-/// The name and icon of the app a rule is for, from LaunchServices; the bundle ID if it isn't installed.
+/// An app a rule can be for: its bundle ID, and its name and icon from LaunchServices (the bundle
+/// ID and no icon if it isn't installed).
 @MainActor
-enum RuleApp {
-    static func url(of bundleId: String) -> URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)
-    }
+struct RuleApp: Identifiable {
+    let id: String
+    let name: String
+    /// At menu size: a menu draws an image at its own size and ignores SwiftUI's frame, and
+    /// NSWorkspace's icons are 32 pt, which a pop-up button clips.
+    let icon: NSImage?
 
-    static func name(of bundleId: String) -> String {
-        guard let url = url(of: bundleId) else { return bundleId }
+    init(bundleId: String) {
+        id = bundleId
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
+            name = bundleId
+            icon = nil
+            return
+        }
         let name = FileManager.default.displayName(atPath: url.path)
-        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
-    }
-
-    /// The app's icon at menu size: a menu draws an image at its own size and ignores SwiftUI's
-    /// frame, and NSWorkspace's icons are 32 pt, which a pop-up button clips.
-    static func icon(of bundleId: String) -> NSImage? {
-        guard let url = url(of: bundleId),
-              let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage else { return nil }
-        icon.size = NSSize(width: 16, height: 16)
-        return icon
+        self.name = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+        let icon = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage
+        icon?.size = NSSize(width: 16, height: 16)
+        self.icon = icon
     }
 }
 
-/// A menu of the apps a rule can be for: any app, the apps `ruleAppChoices` offers, and
+/// A menu of the apps a rule can be for: any app, the apps `ruleApps` offers, and
 /// "Choose App…", which asks for one. `onChange` gets the bundle ID, or nil for any app.
 private struct RuleAppMenu: View {
     var app: String?
@@ -879,18 +910,22 @@ private struct RuleAppMenu: View {
 
     var body: some View {
         // A closure, not `set: pick`: Swift 6.3 crashes generating the thunk for the method reference.
-        Picker(label, selection: Binding(get: { app }, set: { pick($0) })) {
+        let choices = choices
+        // Rules match bundle IDs ignoring case, and the offered apps are each there once, in one
+        // spelling: the menu shows the app it names in whichever spelling.
+        let selected = app.map { app in choices.first { $0.id.caseInsensitiveCompare(app) == .orderedSame }?.id ?? app }
+        Picker(label, selection: Binding(get: { selected }, set: { pick($0) })) {
             Text(L("Any app")).tag(String?.none)
             Divider()
-            ForEach(choices, id: \.self) { id in
+            ForEach(choices) { choice in
                 Label {
-                    Text(RuleApp.name(of: id))
+                    Text(choice.name)
                 } icon: {
-                    if let icon = RuleApp.icon(of: id) {
+                    if let icon = choice.icon {
                         Image(nsImage: icon)
                     }
                 }
-                .tag(id as String?)
+                .tag(choice.id as String?)
             }
             Divider()
             Text(L("Choose App…")).tag(Self.chooseTag as String?)
@@ -901,10 +936,10 @@ private struct RuleAppMenu: View {
     }
 
     /// The offered apps, with this menu's own app even if no longer offered otherwise.
-    private var choices: [String] {
-        let offered = model.ruleAppChoices
-        guard let app, !offered.contains(where: { $0.caseInsensitiveCompare(app) == .orderedSame }) else { return offered }
-        return [app] + offered
+    private var choices: [RuleApp] {
+        let offered = model.ruleApps
+        guard let app, !offered.contains(where: { $0.id.caseInsensitiveCompare(app) == .orderedSame }) else { return offered }
+        return [model.ruleApp(app)] + offered
     }
 
     private func pick(_ id: String?) {
@@ -968,7 +1003,7 @@ private struct RuleView: View {
     }
 
     private var targetMenu: some View {
-        Picker(L("Target for %@", rule.host ?? rule.app.map(RuleApp.name(of:)) ?? ""), selection: Binding(
+        Picker(L("Target for %@", rule.host ?? rule.app.map { model.ruleApp($0).name } ?? ""), selection: Binding(
             get: { rule.targetID },
             set: { id in model.setRuleTarget(at: rule.index, to: id) }
         )) {

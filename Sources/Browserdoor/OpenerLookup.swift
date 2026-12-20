@@ -17,8 +17,10 @@ enum OpenerLookup {
     }
 
     /// The opener for a process: its own app and the apps containing it, or, for a process that
-    /// is no app (`open`, a CLI), the first app among its parents (the terminal).
-    static func opener(pid: pid_t) -> Opener {
+    /// is no app (`open`, a CLI), the first app among its parents (the terminal). Nil for a
+    /// process that has already quit (a short-lived `open`): neither its program nor its parents
+    /// can be read any more (SPEC 4.1).
+    static func opener(pid: pid_t) -> Opener? {
         let executable = path(of: pid)
         let own = bundles(around: executable)
         if !own.isEmpty {
@@ -36,6 +38,7 @@ enum OpenerLookup {
             }
             parent = parentPID(of: ancestor)
         }
+        guard let executable else { return nil }
         return Opener(pid: pid, executable: executable, bundleIds: [],
                       name: name(of: nil, pid: pid, executable: executable))
     }
@@ -52,7 +55,7 @@ enum OpenerLookup {
         }
         return NSRunningApplication(processIdentifier: pid)?.localizedName
             ?? executable.map { ($0 as NSString).lastPathComponent }
-            ?? "pid \(pid)"
+            ?? String(pid)
     }
 
     private static func path(of pid: pid_t) -> String? {
