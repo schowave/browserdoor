@@ -176,17 +176,22 @@ pub fn exe_name(exe: &str) -> String {
     })
 }
 
-/// The app that opened the links this launch brought (SPEC 4.1, Windows): an app opens a link by
-/// starting the default browser, so it is this process's parent, by its `.exe` path. None if the
-/// parent is gone, its path can't be read, or its PID was reused (it started after this process).
-pub fn opener() -> Option<Opener> {
+/// The `.exe` of the app that opened the links this launch brought (SPEC 4.2): an app opens a link
+/// by starting the default browser, so it is this process's parent. None if the parent is gone,
+/// its path can't be read, or its PID was reused (it started after this process). Only the path:
+/// the resident instance works out the rest ([`opener`]), so a launch hands over quickly.
+pub fn opener_exe() -> Option<String> {
     let me = std::process::id();
     let parent = parent_pid(me)?;
     if started_at(parent)? > started_at(me)? {
         return None;
     }
-    let exe = image_path(parent)?;
-    Some(Opener { name: exe_name(&exe), app_ids: vec![exe] })
+    image_path(parent)
+}
+
+/// The opener running `exe` (SPEC 4.1): its App IDs and the program's name.
+pub fn opener(exe: &str) -> Opener {
+    Opener::from_exe(exe, exe_name(exe))
 }
 
 fn parent_pid(pid: u32) -> Option<u32> {

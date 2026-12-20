@@ -1,7 +1,7 @@
 //! The settings window (SPEC 6.3, Windows): General, Targets, Rules, Advanced. Every edit goes
 //! through the target catalog and is saved at once.
 
-use browserdoor_core::{CatalogState, TargetCatalog};
+use browserdoor_core::{CatalogState, TargetCatalog, rules};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -205,7 +205,8 @@ pub struct PickedApp {
 #[tauri::command]
 pub async fn settings_pick_rule_app(app: AppHandle) -> PickedApp {
     let picked = app.dialog().file().add_filter("Programs", &["exe"]).blocking_pick_file();
-    let exe = picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string());
+    // A program in a versioned folder stands for its app across updates (SPEC 4.2).
+    let exe = picked.and_then(|p| p.into_path().ok()).map(|p| rules::app_id(&p.display().to_string()));
     if let Some(exe) = &exe {
         let state = app.state::<AppState>();
         let mut chosen = state.chosen_rule_apps.lock().unwrap_or_else(|e| e.into_inner());

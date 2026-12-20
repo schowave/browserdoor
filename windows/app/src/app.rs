@@ -17,9 +17,10 @@ pub struct Launch {
     pub background: bool,
     /// `--quit`: the resident instance should end (uninstall, update).
     pub quit: bool,
-    /// The app that opened the links (this launch's parent), if known; for rules (SPEC 4.1).
+    /// The `.exe` of the app that opened the links (this launch's parent), if known; the resident
+    /// instance makes it an opener for the rules (SPEC 4.1).
     #[serde(default)]
-    pub opener: Option<Opener>,
+    pub opener_exe: Option<String>,
 }
 
 pub struct AppState {
@@ -53,8 +54,8 @@ pub fn main() {
     }
 
     let links: Vec<String> = args.iter().filter_map(|a| url_policy::link_from_argument(a)).collect();
-    let opener = if links.is_empty() { None } else { system::opener() };
-    let launch = Launch { links, background: flag("--background"), quit: flag("--quit"), opener };
+    let opener_exe = if links.is_empty() { None } else { system::opener_exe() };
+    let launch = Launch { links, background: flag("--background"), quit: flag("--quit"), opener_exe };
     let Some(server) = ipc::claim(&launch) else { return };
     if launch.quit {
         return;
@@ -184,7 +185,8 @@ pub fn handle_launch(app: &AppHandle, launch: Launch) {
         return;
     }
     if !launch.links.is_empty() {
-        if let Some(opener) = &launch.opener {
+        let opener = launch.opener_exe.as_deref().map(system::opener);
+        if let Some(opener) = &opener {
             system::log(&format!(
                 "{} link(s) from {} ({})",
                 launch.links.len(),
@@ -193,7 +195,7 @@ pub fn handle_launch(app: &AppHandle, launch: Launch) {
             ));
             remember_opener(app, opener.clone());
         }
-        picker::present(app, launch.links, launch.opener);
+        picker::present(app, launch.links, opener);
     } else if !launch.background {
         settings::show(app, None);
     }

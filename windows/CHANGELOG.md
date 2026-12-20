@@ -5,7 +5,7 @@ What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [AD
 ## Unreleased
 
 - Rules can now be for the program a link came from: links from that program, or from that program to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other programs' Microsoft links still show the picker. The picker shows which program a link came from ("from 1Password").
-- The Domains tab is now **Rules**: each rule has a program ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards. The program menu offers the programs links came from lately, or any `.exe` you choose.
+- The Domains tab is now **Rules**: each rule has a program ("Any app" for the domain rules you had), a host, or both, and every part of a rule can be changed in its row afterwards. The program menu offers the programs links came from lately, or any `.exe` you choose. A rule for a program that updates itself into a new folder (Slack, Discord, Teams) keeps working after an update.
 - `config.json` keeps all rules in one list, `rules`. Your domain rules carry over: they're read from `domainRules` and saved as `rules` the next time the settings change. Going back to 0.2.0 after that loses them (it doesn't know `rules`).
 
 ## 0.2.0 – 2026-12-10
