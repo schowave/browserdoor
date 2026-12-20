@@ -242,8 +242,9 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
     }
 }
 
-/// The apps a rule can be for: those rules name, the apps links came from lately and the programs
-/// chosen in the pane, each once (paths compared ignoring case), sorted by name.
+/// The apps a rule can be for: the apps links came from lately, those rules name and the programs
+/// chosen in the pane, each once (paths compared ignoring case; the page picks an entry the same
+/// way), sorted by name. A recent opener comes first for the name its running program gave.
 fn rule_apps(state: &AppState, catalog: &CatalogState) -> Vec<RuleAppView> {
     let recent = state.recent_openers.lock().map(|r| r.clone()).unwrap_or_default();
     let chosen = state.chosen_rule_apps.lock().map(|c| c.clone()).unwrap_or_default();
@@ -251,7 +252,7 @@ fn rule_apps(state: &AppState, catalog: &CatalogState) -> Vec<RuleAppView> {
     let named = catalog.rules.iter().filter_map(|r| r.app.clone()).map(|exe| (system::exe_name(&exe), exe));
     let recent = recent.into_iter().filter_map(|o| o.app_ids.first().map(|exe| (o.name.clone(), exe.clone())));
     let chosen = chosen.into_iter().map(|exe| (system::exe_name(&exe), exe));
-    for (name, id) in named.chain(recent).chain(chosen) {
+    for (name, id) in recent.chain(named).chain(chosen) {
         if !apps.iter().any(|a| a.id.eq_ignore_ascii_case(&id)) {
             apps.push(RuleAppView { id, name });
         }

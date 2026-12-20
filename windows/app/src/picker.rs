@@ -114,7 +114,7 @@ pub fn present(app: &AppHandle, links: Vec<String>, opener: Option<Opener>) {
         let view = views::picker(&state, &session, &picker.openers);
         let anchor = system::mouse_and_work_area();
         picker.anchor = Some(anchor);
-        let height = estimated_height(&session);
+        let height = estimated_height(&session, !picker.openers.is_empty());
         place(&window, anchor, height);
         picker.session = Some(session);
         view
@@ -154,11 +154,14 @@ fn open_held(held: Option<Held>) {
     }
 }
 
-/// Logical height of the picker for its rows; the page reports its real height afterwards.
-fn estimated_height(session: &PickerSession) -> f64 {
+/// The picker's logical height before the page reports its real one: header, the "from …" line
+/// if an opener is known (`from`), notices, rows and the Copy URL bar.
+fn estimated_height(session: &PickerSession, from: bool) -> f64 {
     let rows = if session.entries.is_empty() { 2.4 } else { session.entries.len() as f64 };
     let notice = if session.config_is_unreadable { 34.0 } else { 0.0 } + if session.little_zen { 34.0 } else { 0.0 };
-    8.0 + 40.0 + notice + 6.0 + rows * 40.0 + 44.0
+    // The "from" line: 12 px text, about 16 px high, pulled up 4 px under the header.
+    let from = if from { 12.0 } else { 0.0 };
+    8.0 + 40.0 + from + notice + 6.0 + rows * 40.0 + 44.0
 }
 
 fn place(window: &tauri::WebviewWindow, anchor: ((i32, i32), placement::Rect, f64), logical_height: f64) {

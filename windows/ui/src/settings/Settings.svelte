@@ -127,8 +127,16 @@
     if (await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost)) draftHost = "";
   }
 
+  /** The app menu's value for `app`: the offered App ID that equals it ignoring case, as rules match
+   * them; "" for any app. */
+  function appChoice(app: string | null): string {
+    if (app === null) return "";
+    const lower = app.toLowerCase();
+    return view?.ruleApps.find((a) => a.id.toLowerCase() === lower)?.id ?? app;
+  }
+
   /** What an app menu now names: an app, null for any app, undefined if "Choose Program…" was cancelled. */
-  async function chosenApp(select: HTMLSelectElement, previous: string | null): Promise<string | null | undefined> {
+  async function chosenApp(select: HTMLSelectElement): Promise<string | null | undefined> {
     if (select.value !== CHOOSE) return select.value === "" ? null : select.value;
     try {
       const r = await settings.pickRuleApp();
@@ -137,21 +145,28 @@
     } catch (e) {
       console.error(e);
     }
-    select.value = previous ?? "";
     return undefined;
   }
 
+  /** Shows `app` in the menu once the page has its options. Svelte doesn't write a value that didn't
+   * change back to the menu, so after "Choose Program…" picked the app it already named, the menu
+   * would stay on "Choose Program…". */
+  async function show(select: HTMLSelectElement, app: string | null) {
+    await tick();
+    select.value = appChoice(app);
+  }
+
   async function setDraftApp(select: HTMLSelectElement) {
-    const app = await chosenApp(select, draftApp);
+    const app = await chosenApp(select);
     if (app !== undefined) draftApp = app;
+    await show(select, draftApp);
   }
 
   async function setRuleApp(select: HTMLSelectElement, rule: RuleView) {
-    const app = await chosenApp(select, rule.app);
-    if (app === undefined) return;
-    if (!(await applyRule(settings.editRule(rule.index, app, rule.host ?? ""), app, rule.host ?? ""))) {
-      select.value = rule.app ?? "";
-    }
+    const app = await chosenApp(select);
+    const applied =
+      app !== undefined && (await applyRule(settings.editRule(rule.index, app, rule.host ?? ""), app, rule.host ?? ""));
+    await show(select, applied ? app : rule.app);
   }
 
   async function setRuleHost(input: HTMLInputElement, rule: RuleView) {
@@ -430,7 +445,7 @@
                 class="app"
                 aria-label={t("App for rule {n}", { n: rule.index + 1 })}
                 title={rule.app ?? t("Any app")}
-                value={rule.app ?? ""}
+                value={appChoice(rule.app)}
                 onchange={(e) => setRuleApp(e.currentTarget, rule)}
               >
                 <option value="">{t("Any app")}</option>
@@ -487,7 +502,7 @@
           <select
             class="app"
             aria-label={t("From")}
-            value={draftApp ?? ""}
+            value={appChoice(draftApp)}
             onchange={(e) => setDraftApp(e.currentTarget)}
           >
             <option value="">{t("Any app")}</option>
