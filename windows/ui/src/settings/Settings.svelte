@@ -22,6 +22,8 @@
   // being typed become a rule only on Add or Enter.
   let adding = $state(false);
   let draftHostInput = $state<HTMLInputElement | null>(null);
+  /** Whether `ruleError` is about the new rule, so the form clears only its own note. */
+  let draftRefused = false;
   let draftApp = $state<string | null>(null);
   let draftHost = $state("");
   let draftTarget = $state<string | null>(null);
@@ -130,18 +132,25 @@
     draftHostInput?.focus();
   }
 
+  function clearDraftNote() {
+    if (draftRefused) ruleError = null;
+    draftRefused = false;
+  }
+
   /** Closes the new rule's form and forgets what was in it. */
   function closeNewRule() {
     adding = false;
     draftApp = null;
     draftHost = "";
     draftTarget = null;
-    ruleError = null;
+    clearDraftNote();
   }
 
   async function addRule() {
     if (newTarget === null) return;
-    if (await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost)) closeNewRule();
+    const added = await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost);
+    draftRefused = !added && ruleError !== null;
+    if (added) closeNewRule();
   }
 
   /** The app menu's value for `app`: the offered App ID that equals it ignoring case, as rules match
@@ -527,9 +536,14 @@
           <button disabled={adding} onclick={openNewRule}>+ {t("Add a rule")}</button>
         </div>
         {#if adding}
+          <!-- Esc closes the form from any of its controls. -->
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <form
             class="new-rule"
             aria-label={t("New Rule")}
+            onkeydown={(e) => {
+              if (e.key === "Escape") closeNewRule();
+            }}
             onsubmit={(e) => {
               e.preventDefault();
               addRule();
@@ -558,10 +572,7 @@
                 placeholder={draftApp === null ? t("e.g. vpn.example.com") : t("any host")}
                 bind:this={draftHostInput}
                 bind:value={draftHost}
-                oninput={() => (ruleError = null)}
-                onkeydown={(e) => {
-                  if (e.key === "Escape") closeNewRule();
-                }}
+                oninput={clearDraftNote}
               />
               <span class="secondary word">{t("open in")}</span>
               <select aria-label={t("Target")} value={newTarget} onchange={(e) => (draftTarget = e.currentTarget.value)}>
@@ -936,6 +947,12 @@
   /* Narrower menus than elsewhere, so the host keeps room between the sentence's words. */
   .pane.rules select {
     width: 120px;
+    min-width: 90px;
+    flex-shrink: 1;
+  }
+
+  .rules .host {
+    min-width: 100px;
   }
 
   .rule:hover {

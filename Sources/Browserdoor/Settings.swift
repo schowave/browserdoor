@@ -803,6 +803,8 @@ private struct RulesTab: View {
     @State private var draftHost = ""
     @State private var draftTarget: String?
     @FocusState private var draftHostFocused: Bool
+    /// Whether the note under the list is about the new rule, so the form clears only its own note.
+    @State private var draftRefused = false
 
     /// The target a new rule gets: the one chosen, else the first.
     private var newTarget: String? {
@@ -880,6 +882,8 @@ private struct RulesTab: View {
                 Text(L("to")).foregroundStyle(.secondary)
                 TextField(draftApp == nil ? L("e.g. vpn.example.com") : L("any host"), text: $draftHost)
                     .focused($draftHostFocused)
+                    // On appearing: the field doesn't exist yet when + opens the form.
+                    .onAppear { draftHostFocused = true }
                     .onSubmit(add)
                     .accessibilityLabel(L("Host"))
                 Text(L("open in")).foregroundStyle(.secondary)
@@ -891,23 +895,29 @@ private struct RulesTab: View {
                 .labelsHidden()
                 .frame(width: 130)
             }
-            .onChange(of: draftHost) { model.ruleError = nil }
+            .onChange(of: draftHost) { clearDraftNote() }
+            // No window-wide Return and Esc: they would take the keys from a row's host field.
             HStack {
                 Spacer()
                 Button(L("Cancel"), action: close)
-                    .keyboardShortcut(.cancelAction)
                 Button(L("Add"), action: add)
-                    .keyboardShortcut(.defaultAction)
                     .disabled((draftApp == nil && draftHost.trimmingCharacters(in: .whitespaces).isEmpty) || newTarget == nil)
             }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .onExitCommand(perform: close)
     }
 
     private func open() {
         adding = true
-        draftHostFocused = true
+    }
+
+    private func clearDraftNote() {
+        if draftRefused {
+            model.ruleError = nil
+            draftRefused = false
+        }
     }
 
     /// Closes the form and forgets what was in it.
@@ -916,13 +926,17 @@ private struct RulesTab: View {
         draftApp = nil
         draftHost = ""
         draftTarget = nil
-        model.ruleError = nil
+        draftHostFocused = false
+        clearDraftNote()
     }
 
     private func add() {
-        guard let target = newTarget else { return }
+        guard adding, let target = newTarget else { return }
         if model.setRule(app: draftApp, host: draftHost, target: target) != nil {
+            draftRefused = false
             close()
+        } else {
+            draftRefused = true
         }
     }
 }

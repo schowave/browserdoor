@@ -39,7 +39,7 @@ fn build(app: &AppHandle, tab: Option<String>) {
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(url.into()))
         .title(t("Browserdoor Settings"))
         .inner_size(640.0, 560.0)
-        .min_inner_size(520.0, 420.0)
+        .min_inner_size(580.0, 420.0)
         .center()
         .transparent(true)
         .effects(tauri::window::EffectsBuilder::new().effect(tauri::window::Effect::Mica).build())
