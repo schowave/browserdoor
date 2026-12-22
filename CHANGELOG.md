@@ -2,7 +2,7 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
-## Unreleased
+## v0.11.1 – 2026-12-22
 
 - Settings → Rules is easier to read: each rule reads as a sentence ("Links from 1Password to login.microsoftonline.com open in Zen · Work"), the long explanation above the list is down to one line, and **+** under the list opens the form for a new rule.
 
