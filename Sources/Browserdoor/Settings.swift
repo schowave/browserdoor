@@ -790,15 +790,19 @@ private struct HotkeyRecorder: View {
 }
 
 /// Rules (SPEC 4.1): links from an app, to a host, or both, open in their target without the picker.
-/// Every part of a rule can be changed in its row: the app in its menu, the host in its field
-/// (Return or leaving the field applies it), the target in its menu.
+/// Each row reads as a sentence, "Links from [app] to [host] open in [target]", and every part of
+/// it can be changed there: the app in its menu, the host in its field (Return or leaving the field
+/// applies it), the target in its menu. **+** opens the form for a new rule below the list.
 private struct RulesTab: View {
     @Bindable var model: SettingsModel
+    /// Whether the form for a new rule is open.
+    @State private var adding = false
     /// The app a new rule is for; nil for any app.
     @State private var draftApp: String?
     /// The host being typed; it becomes a rule only on Add or Return.
     @State private var draftHost = ""
     @State private var draftTarget: String?
+    @FocusState private var draftHostFocused: Bool
 
     /// The target a new rule gets: the one chosen, else the first.
     private var newTarget: String? {
@@ -807,7 +811,7 @@ private struct RulesTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule."))
+            Text(L("Links that fit a rule open straight in its target, without the picker."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -829,6 +833,13 @@ private struct RulesTab: View {
                 }
                 Divider()
                 HStack(spacing: 0) {
+                    Button(action: open) {
+                        Image(systemName: "plus").frame(width: 24, height: 20)
+                    }
+                    .disabled(adding)
+                    .help(L("Add a rule"))
+                    .accessibilityLabel(L("Add a rule"))
+                    Divider().frame(height: 16)
                     Button { model.removeSelectedRule() } label: {
                         Image(systemName: "minus").frame(width: 24, height: 20)
                     }
@@ -841,35 +852,77 @@ private struct RulesTab: View {
                 .padding(4)
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-            HStack {
+            if adding {
+                newRuleForm
+            }
+            if let error = model.ruleError {
+                Text(error).font(.callout).foregroundStyle(.red)
+            } else if let error = model.configError {
+                Text(error).font(.callout).foregroundStyle(.red)
+            }
+            Text(L("If several rules fit, the more specific one wins. A host must match exactly (www. counts)."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+    }
+
+    private var newRuleForm: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("New Rule"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+            HStack(spacing: 8) {
+                Text(L("Links from")).foregroundStyle(.secondary)
                 RuleAppMenu(app: draftApp, model: model, label: L("From")) { draftApp = $0 }
-                TextField(draftApp == nil ? L("Host, e.g. vpn.example.com") : L("Host (optional)"), text: $draftHost)
+                Text(L("to")).foregroundStyle(.secondary)
+                TextField(draftApp == nil ? L("e.g. vpn.example.com") : L("any host"), text: $draftHost)
+                    .focused($draftHostFocused)
                     .onSubmit(add)
                     .accessibilityLabel(L("Host"))
+                Text(L("open in")).foregroundStyle(.secondary)
                 Picker(L("Target"), selection: Binding(get: { newTarget }, set: { draftTarget = $0 })) {
                     ForEach(model.state.rows) { row in
                         Text(row.displayName).tag(row.id as String?)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 150)
-                Button(L("Add"), action: add)
-                    .disabled((draftApp == nil && draftHost.trimmingCharacters(in: .whitespaces).isEmpty) || newTarget == nil)
+                .frame(width: 130)
             }
             .onChange(of: draftHost) { model.ruleError = nil }
-            if let error = model.ruleError {
-                Text(error).font(.callout).foregroundStyle(.red)
-            } else if let error = model.configError {
-                Text(error).font(.callout).foregroundStyle(.red)
+            HStack {
+                Spacer()
+                Button(L("Cancel"), action: close)
+                    .keyboardShortcut(.cancelAction)
+                Button(L("Add"), action: add)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled((draftApp == nil && draftHost.trimmingCharacters(in: .whitespaces).isEmpty) || newTarget == nil)
             }
         }
-        .padding(20)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+
+    private func open() {
+        adding = true
+        draftHostFocused = true
+    }
+
+    /// Closes the form and forgets what was in it.
+    private func close() {
+        adding = false
+        draftApp = nil
+        draftHost = ""
+        draftTarget = nil
+        model.ruleError = nil
     }
 
     private func add() {
         guard let target = newTarget else { return }
         if model.setRule(app: draftApp, host: draftHost, target: target) != nil {
-            draftHost = ""
+            close()
         }
     }
 }
@@ -917,7 +970,7 @@ private struct RuleAppMenu: View {
         // spelling: the menu shows the app it names in whichever spelling.
         let selected = app.map { app in choices.first { $0.id.caseInsensitiveCompare(app) == .orderedSame }?.id ?? app }
         Picker(label, selection: Binding(get: { selected }, set: { pick($0) })) {
-            Text(L("Any app")).tag(String?.none)
+            Text(L("any app")).tag(String?.none)
             Divider()
             ForEach(choices) { choice in
                 Label {
@@ -933,7 +986,7 @@ private struct RuleAppMenu: View {
             Text(L("Choose App…")).tag(Self.chooseTag as String?)
         }
         .labelsHidden()
-        .frame(width: 150)
+        .frame(width: 130)
         .help(app ?? L("Links from any app"))
     }
 
@@ -970,14 +1023,16 @@ private struct RuleView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            Text(L("Links from")).foregroundStyle(.secondary)
             RuleAppMenu(app: rule.app, model: model, label: L("App for this rule")) { app in
                 // A host typed but not yet applied goes with the app: the menu doesn't take the focus.
                 if model.editRule(at: rule.index, app: app, host: host) {
                     editingHost = false
                 }
             }
-            TextField(rule.app == nil ? L("Host, e.g. vpn.example.com") : L("Any host"), text: $host)
+            Text(L("to")).foregroundStyle(.secondary)
+            TextField(rule.app == nil ? L("e.g. vpn.example.com") : L("any host"), text: $host)
                 .textFieldStyle(.plain)
                 .focused($editingHost)
                 .onSubmit(applyHost)
@@ -993,6 +1048,7 @@ private struct RuleView: View {
                     host = written ?? ""
                 }
             Spacer(minLength: 8)
+            Text(L("open in")).foregroundStyle(.secondary)
             targetMenu
         }
         .padding(.vertical, 2)
@@ -1033,7 +1089,7 @@ private struct RuleView: View {
             }
         }
         .labelsHidden()
-        .frame(width: 150)
+        .frame(width: 130)
     }
 }
 

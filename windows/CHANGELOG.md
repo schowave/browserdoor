@@ -2,6 +2,10 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
+## Unreleased
+
+- Settings → Rules is easier to read: each rule reads as a sentence ("Links from 1Password to login.microsoftonline.com open in Zen · Work"), the long explanation above the list is down to one line, and **+ Add a rule** opens the form for a new rule.
+
 ## 0.3.0 – 2026-12-20
 
 - Rules can now be for the program a link came from: links from that program, or from that program to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other programs' Microsoft links still show the picker. The picker shows which program a link came from ("from 1Password").

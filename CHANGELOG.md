@@ -2,6 +2,10 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
+## Unreleased
+
+- Settings → Rules is easier to read: each rule reads as a sentence ("Links from 1Password to login.microsoftonline.com open in Zen · Work"), the long explanation above the list is down to one line, and **+** under the list opens the form for a new rule.
+
 ## v0.11.0 – 2026-12-20
 
 - Rules can now be for the app a link came from: links from that app, or from that app to one host, open straight in the target you chose. For example, 1Password's sign-in with your company's Microsoft account can always open in the Zen space where you're signed in to it, while other apps' Microsoft links still show the picker. The picker shows which app a link came from ("from 1Password").

@@ -18,8 +18,10 @@
   let menu = $state<{ row: TargetRowView; x: number; y: number } | null>(null);
   let dragFrom = $state<number | null>(null);
   let dropAt = $state<number | null>(null);
-  // The Rules pane's new rule: the app (null for any) and the host being typed become a rule only
-  // on Add or Enter.
+  // The Rules pane's new rule: + opens its form below the list; the app (null for any) and the host
+  // being typed become a rule only on Add or Enter.
+  let adding = $state(false);
+  let draftHostInput = $state<HTMLInputElement | null>(null);
   let draftApp = $state<string | null>(null);
   let draftHost = $state("");
   let draftTarget = $state<string | null>(null);
@@ -122,9 +124,24 @@
     }
   }
 
+  async function openNewRule() {
+    adding = true;
+    await tick();
+    draftHostInput?.focus();
+  }
+
+  /** Closes the new rule's form and forgets what was in it. */
+  function closeNewRule() {
+    adding = false;
+    draftApp = null;
+    draftHost = "";
+    draftTarget = null;
+    ruleError = null;
+  }
+
   async function addRule() {
     if (newTarget === null) return;
-    if (await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost)) draftHost = "";
+    if (await applyRule(settings.setRule(draftApp, draftHost, newTarget), draftApp, draftHost)) closeNewRule();
   }
 
   /** The app menu's value for `app`: the offered App ID that equals it ignoring case, as rules match
@@ -176,7 +193,7 @@
   }
 
   function hostHelp(rule: RuleView): string {
-    if (rule.canMatch) return rule.host ?? t("Any host");
+    if (rule.canMatch) return rule.host ?? t("Links to any host");
     // An app can't help a host that isn't one (`*.example.com`): the host has to change.
     return rule.host === null
       ? t("This rule matches no link. Enter a host like vpn.example.com, or choose an app.")
@@ -446,44 +463,43 @@
       </section>
     {:else if tab === "rules"}
       <section class="pane rules">
-        <p class="secondary">
-          {t(
-            "Links that fit a rule open in its target without the picker. A rule is for links from an app, to a host, or both; the most specific one wins. A host is matched exactly, so www.example.com needs its own rule.",
-          )}
-        </p>
+        <p class="secondary">{t("Links that fit a rule open straight in its target, without the picker.")}</p>
         <div class="list" role="list" aria-label={t("Rules")}>
           <!-- Keyed by place, so an edit doesn't rebuild the row under an open menu or a host being typed. -->
           {#each view.rules as rule (rule.index)}
             <div role="listitem" class="rule">
+              <span class="secondary word">{t("Links from")}</span>
               <span class="app-icon">
                 {#if rule.appIcon}<img src={rule.appIcon} alt="" />{/if}
               </span>
               <select
                 class="app"
                 aria-label={t("App for rule {n}", { n: rule.index + 1 })}
-                title={rule.app ?? t("Any app")}
+                title={rule.app ?? t("Links from any app")}
                 value={appChoice(rule.app)}
                 onchange={(e) => setRuleApp(e.currentTarget, rule)}
               >
-                <option value="">{t("Any app")}</option>
+                <option value="">{t("any app")}</option>
                 {#each view.ruleApps as app (app.id)}
                   <option value={app.id}>{app.name}</option>
                 {/each}
                 <option value={CHOOSE}>{t("Choose Program…")}</option>
               </select>
+              <span class="secondary word">{t("to")}</span>
               <input
                 type="text"
                 class="host"
                 class:invalid={!rule.canMatch}
                 aria-label={t("Host for rule {n}", { n: rule.index + 1 })}
                 title={hostHelp(rule)}
-                placeholder={rule.app === null ? t("Host, e.g. vpn.example.com") : t("Any host")}
+                placeholder={rule.app === null ? t("e.g. vpn.example.com") : t("any host")}
                 value={rule.host ?? ""}
                 onkeydown={(e) => {
                   if (e.key === "Enter") e.currentTarget.blur();
                 }}
                 onchange={(e) => setRuleHost(e.currentTarget, rule)}
               />
+              <span class="secondary word">{t("open in")}</span>
               <select
                 aria-label={t("Target for rule {n}", { n: rule.index + 1 })}
                 value={rule.target}
@@ -507,48 +523,72 @@
             <p class="empty">{t("No rules")}</p>
           {/each}
         </div>
-        <form
-          class="bar"
-          onsubmit={(e) => {
-            e.preventDefault();
-            addRule();
-          }}
-        >
-          <select
-            class="app"
-            aria-label={t("From")}
-            value={appChoice(draftApp)}
-            onchange={(e) => setDraftApp(e.currentTarget)}
+        <div class="bar">
+          <button disabled={adding} onclick={openNewRule}>+ {t("Add a rule")}</button>
+        </div>
+        {#if adding}
+          <form
+            class="new-rule"
+            aria-label={t("New Rule")}
+            onsubmit={(e) => {
+              e.preventDefault();
+              addRule();
+            }}
           >
-            <option value="">{t("Any app")}</option>
-            {#each view.ruleApps as app (app.id)}
-              <option value={app.id}>{app.name}</option>
-            {/each}
-            <option value={CHOOSE}>{t("Choose Program…")}</option>
-          </select>
-          <input
-            type="text"
-            class="host"
-            aria-label={t("Host")}
-            placeholder={draftApp === null ? t("Host, e.g. vpn.example.com") : t("Host (optional)")}
-            bind:value={draftHost}
-            oninput={() => (ruleError = null)}
-          />
-          <select aria-label={t("Target")} value={newTarget} onchange={(e) => (draftTarget = e.currentTarget.value)}>
-            {#each view.rows as row (row.id)}
-              <option value={row.id}>{row.displayName}</option>
-            {/each}
-          </select>
-          <button type="submit" class="accent" disabled={(draftApp === null && !draftHost.trim()) || newTarget === null}
-            >{t("Add")}</button
-          >
-        </form>
+            <h3 class="secondary">{t("New Rule")}</h3>
+            <div class="sentence">
+              <span class="secondary word">{t("Links from")}</span>
+              <select
+                class="app"
+                aria-label={t("From")}
+                value={appChoice(draftApp)}
+                onchange={(e) => setDraftApp(e.currentTarget)}
+              >
+                <option value="">{t("any app")}</option>
+                {#each view.ruleApps as app (app.id)}
+                  <option value={app.id}>{app.name}</option>
+                {/each}
+                <option value={CHOOSE}>{t("Choose Program…")}</option>
+              </select>
+              <span class="secondary word">{t("to")}</span>
+              <input
+                type="text"
+                class="host"
+                aria-label={t("Host")}
+                placeholder={draftApp === null ? t("e.g. vpn.example.com") : t("any host")}
+                bind:this={draftHostInput}
+                bind:value={draftHost}
+                oninput={() => (ruleError = null)}
+                onkeydown={(e) => {
+                  if (e.key === "Escape") closeNewRule();
+                }}
+              />
+              <span class="secondary word">{t("open in")}</span>
+              <select aria-label={t("Target")} value={newTarget} onchange={(e) => (draftTarget = e.currentTarget.value)}>
+                {#each view.rows as row (row.id)}
+                  <option value={row.id}>{row.displayName}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="buttons">
+              <button type="button" onclick={closeNewRule}>{t("Cancel")}</button>
+              <button
+                type="submit"
+                class="accent"
+                disabled={(draftApp === null && !draftHost.trim()) || newTarget === null}>{t("Add")}</button
+              >
+            </div>
+          </form>
+        {/if}
         {#if ruleError}
           <p class="error" role="alert">{ruleError}</p>
         {/if}
         {#if view.configUnreadable}
           <p class="error">{t("The configuration file can't be read; defaults are in use.")}</p>
         {/if}
+        <p class="secondary">
+          {t("If several rules fit, the more specific one wins. A host must match exactly (www. counts).")}
+        </p>
       </section>
     {:else if tab === "advanced"}
       <section class="pane">
@@ -854,10 +894,48 @@
   .rule {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     height: 40px;
     padding: 0 6px;
     border-radius: 4px;
+  }
+
+  .word {
+    white-space: nowrap;
+  }
+
+  .new-rule {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px dashed var(--card-border);
+    border-radius: 6px;
+  }
+
+  .new-rule h3 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sentence {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .new-rule .buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Narrower menus than elsewhere, so the host keeps room between the sentence's words. */
+  .pane.rules select {
+    width: 120px;
   }
 
   .rule:hover {
