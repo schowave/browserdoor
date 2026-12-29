@@ -90,7 +90,7 @@ final class PickerController: NSObject, NSWindowDelegate {
     func show(urls: [URL], from opener: Opener? = nil) {
         guard !urls.isEmpty else { return }
         if let panel, panel.isVisible, model.session != nil {
-            model.session?.add(urls)
+            model.session?.add(urls, from: opener)
             model.add(urls, from: Array(repeating: opener, count: urls.count))
             resize(panel)
             return
@@ -98,7 +98,7 @@ final class PickerController: NSObject, NSWindowDelegate {
 
         // Discovery runs every time the picker opens, so new Zen spaces and profiles show up; links
         // that join held ones are matched against the catalog those were.
-        let links: [URL], catalog: CatalogState
+        let links: [URL], openers: [Opener?], catalog: CatalogState
         switch direct.arrive(urls, from: opener, discover: {
             let state = TargetCatalog(environment: SystemEnvironment.forDiscovery()).load()
             BrowserDataAccess.note(state)
@@ -107,13 +107,13 @@ final class PickerController: NSObject, NSWindowDelegate {
         case let .hold(number):
             hold(number)
             return
-        case let .picker(pickerLinks, openers, pickerCatalog):
-            (links, catalog) = (pickerLinks, pickerCatalog)
+        case let .picker(pickerLinks, pickerOpeners, pickerCatalog):
+            (links, openers, catalog) = (pickerLinks, pickerOpeners, pickerCatalog)
             model.reset()
             model.add(links, from: openers)
         }
 
-        model.session = PickerSession(links: links, catalog: catalog, pointer: NSEvent.mouseLocation)
+        model.session = PickerSession(links: links, catalog: catalog, openers: openers, pointer: NSEvent.mouseLocation)
 
         let panel = panel ?? makePanel()
         self.panel = panel
@@ -152,6 +152,14 @@ final class PickerController: NSObject, NSWindowDelegate {
         guard var session = model.session, let effects = session.handle(input) else { return false }
         if session != model.session {
             model.session = session
+            if let panel {
+                // A notice may have appeared; SwiftUI lays it out by the next turn of the run loop.
+                DispatchQueue.main.async { [weak self] in
+                    if panel.isVisible {
+                        self?.resize(panel)
+                    }
+                }
+            }
         }
         let opensSettings = effects.contains(.openSettings)
         for effect in effects {
@@ -161,14 +169,31 @@ final class PickerController: NSObject, NSWindowDelegate {
                 close(returnFocus: !opensSettings)
             case .openSettings:
                 SettingsWindowController.shared.show(tab: .targets)
-            case let .open(links, target):
-                Links.opener.open(links, in: target)
+            case let .open(links, target, privately):
+                Links.opener.open(links, in: target, privately: privately)
+            case let .addRule(host, target):
+                addRule(host: host, target: target)
             case let .copy(text):
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             }
         }
         return true
+    }
+
+    /// "Always open … here": saves the rule. The link is already open, so a failure only needs saying.
+    private func addRule(host: String, target: Target) {
+        do {
+            try TargetCatalog(environment: SystemEnvironment.forDiscovery()).addRule(host: host, target: target.id)
+            NotificationCenter.default.post(name: SettingsModel.configChanged, object: nil)
+        } catch {
+            log.error("adding a rule: \(error.localizedDescription, privacy: .public)")
+            let alert = NSAlert()
+            alert.messageText = L("Couldn't save the rule for %@", host)
+            alert.informativeText = error.localizedDescription
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     private func makePanel() -> PickerPanel {
@@ -290,13 +315,35 @@ struct PickerView: View {
             } else {
                 rows(session)
             }
+            if let host = session.alwaysHost, !session.entries.isEmpty {
+                // Any later choice in this picker makes the rule; it can be removed under Settings → Rules.
+                Toggle(isOn: Binding(get: { session.always }, set: { _ in onInput(.alwaysButton) })) {
+                    Text(L("Always open %@ in the target I pick", host))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .focusable(false)
+                .padding(.horizontal, 4)
+                .help(L("Makes a rule (⌘D); you can change or remove it in the settings under Rules."))
+            }
+            if let label = session.withoutPrivateWindow {
+                Text(L("Browserdoor can't open a private window in %@.", label))
+                    .font(.caption).foregroundStyle(.orange).padding(.horizontal, 4)
+            } else if session.entries.contains(where: \.target.opensPrivately) {
+                Text(L("Hold ⌥ to open in a private window"))
+                    .font(.caption).foregroundStyle(.tertiary).padding(.horizontal, 4)
+            }
             if session.configIsUnreadable {
                 Text(L("config.json is invalid; using defaults")).font(.caption).foregroundStyle(.orange)
             }
-            if session.littleZen {
-                // Opens the settings on the Targets pane, which can turn Little Zen off (SPEC 3.1).
+            if session.zenOverride {
+                // Opens the settings on the Targets pane, which can fix that (SPEC 3.1).
                 Button { onInput(.settingsButton) } label: {
-                    Text(L("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…"))
+                    Text(L("Zen sends links elsewhere, not to the space you pick. Fix in Settings…"))
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.leading)
@@ -329,7 +376,7 @@ struct PickerView: View {
                     badge: session.badges[entry.id],
                     selected: index == session.selection,
                     isDefault: index == session.defaultRow,
-                    onPick: { onInput(.click(row: index)) }
+                    onPick: { onInput(.click(row: index, privately: NSEvent.modifierFlags.contains(.option))) }
                 )
                 .onContinuousHover { phase in
                     if case .active = phase {
@@ -351,7 +398,11 @@ private struct PickerHeader: View {
     private static let home = FileManager.default.homeDirectoryForCurrentUser
 
     var body: some View {
-        let displays = session.links.map { LinkDisplay($0, home: Self.home) }
+        // A Safe Link shows where it leads (SPEC 4.3); the tooltip says that it opens as it came.
+        let displays = session.links.map { LinkDisplay(SafeLinks.destination(of: $0), home: Self.home) }
+        let lines = zip(session.links, displays).map { link, display in
+            SafeLinks.isWrapped(link) ? L("%@ (opens through Microsoft Safe Links)", display.line) : display.line
+        }
         HStack(spacing: 6) {
             Group {
                 if displays.count == 1, let link = displays.first {
@@ -365,14 +416,14 @@ private struct PickerHeader: View {
                             .truncationMode(.tail)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(link.line)
+                    .accessibilityLabel(lines[0])
                 } else {
                     Text(L("%ld links", displays.count)).foregroundStyle(.secondary)
                 }
             }
             .font(.callout)
             .lineLimit(1)
-            .help(displays.map(\.line).joined(separator: "\n"))
+            .help(lines.joined(separator: "\n"))
             Spacer(minLength: 4)
             Button { onInput(.copyButton) } label: {
                 Image(systemName: session.copied ? "checkmark" : "doc.on.doc")

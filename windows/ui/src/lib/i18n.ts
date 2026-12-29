@@ -55,11 +55,16 @@ const de: Record<string, string> = {
   "Show in Explorer": "Im Explorer zeigen",
   "Default target": "Standardziel",
   "Hidden": "Ausgeblendet",
-  "Zen opens links in Little Zen, not in the space you pick. Fix in Settings…":
-    "Zen öffnet Links in Little Zen, nicht im gewählten Space. In den Einstellungen beheben…",
-  "Zen opens links from other apps in Little Zen, so they don't go to the space you pick.":
-    "Zen öffnet Links aus anderen Apps in Little Zen, deshalb landen sie nicht im gewählten Space.",
-  "Turn Off Little Zen…": "Little Zen ausschalten…",
+  "Zen sends links elsewhere, not to the space you pick. Fix in Settings…":
+    "Zen leitet Links um, statt sie im gewählten Space zu öffnen. In den Einstellungen beheben…",
+  "Zen sends links from other apps to its own default route, not to the space you pick.":
+    "Zen schickt Links aus anderen Apps auf seine eigene Standardroute, nicht in den gewählten Space.",
+  "Use the Space I Pick…": "Gewählten Space verwenden…",
+  "Always open {host} in the target I pick": "{host} immer im gewählten Ziel öffnen",
+  "Makes a rule (Ctrl+D); you can change or remove it in the settings under Rules.":
+    "Legt eine Regel an (Strg+D); ändern oder entfernen kannst du sie in den Einstellungen unter Regeln.",
+  "Alt: private window": "Alt: privates Fenster",
+  "Browserdoor can't open a private window in {name}.": "In {name} kann Browserdoor kein privates Fenster öffnen.",
   "Rules": "Regeln",
   "Links that fit a rule open straight in its target, without the picker.":
     "Passende Links öffnen direkt in ihrem Ziel, ohne Picker.",

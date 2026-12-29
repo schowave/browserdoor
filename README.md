@@ -26,9 +26,10 @@ I use [Zen](https://zen-browser.app) with one space per client, each with its ow
 What it does:
 
 - reads your Zen spaces (names, icons, colors) and opens links with Zen's `--space` flag (Zen 1.24 or later)
-- lists every profile of Chrome, Brave, Edge, Vivaldi and Chromium separately
+- lists every profile of Chrome, Brave, Edge, Vivaldi, Chromium, Comet and Helium separately
 - lists every Firefox profile separately, including the ones from Firefox's new profile manager
 - only shows real browsers, so terminals, web-app wrappers and test builds stay out of the list
+- shows where a link from Outlook or Teams really goes, instead of Microsoft's Safe Links address, and still opens it through Microsoft's check
 - collects links that arrive at the same moment into one picker, so one choice opens them all
 - runs as a small menu bar app on macOS (Swift/SwiftUI) and a tray app on Windows (Rust/Tauri). The only network request is the update check, which you can turn off.
 
@@ -85,10 +86,14 @@ Click a link in any app and the picker opens at the mouse pointer:
 |---|---|
 | `1` … `9`, `0`, or a custom key | Open the link in that target |
 | `↑` `↓`, then `Enter` | Move the selection, then open |
+| `⌥` with any of these, or with a click | Open in a private window |
+| `⌘D` | Always open links to this host in the target you pick next |
 | `⌘C` | Copy the URL(s) |
 | `Esc`, or a click outside the panel | Cancel |
 
-Links that always belong in one place can skip the picker: a rule opens them straight in their target. A rule is for links to a host, links from an app (such as 1Password's sign-in with your company account), or both (see [Configuration](#configuration)).
+On Windows, use `Ctrl` instead of `⌘` and `Alt` instead of `⌥`. Private windows work in Chrome, Edge, Brave, Vivaldi, Chromium, Helium, Firefox, Zen, LibreWolf, Waterfox and Floorp; for other browsers the picker says that it can't open one. A private window in Zen belongs to no space.
+
+Links that always belong in one place can skip the picker: a rule opens them straight in their target. A rule is for links to a host, links from an app (such as 1Password's sign-in with your company account), or both (see [Configuration](#configuration)). The quickest way to make one is in the picker: check **Always open … in the target I pick**, then pick.
 
 The menu bar icon has **Settings…** (⌘,) and **Check for Updates…**. If Browserdoor isn't your default browser, the menu tells you and offers to fix it. The app is in English or German, depending on your system language.
 
@@ -163,9 +168,11 @@ You need Zen 1.24 or later, since that's where `--space` came in. If you don't u
 </details>
 
 <details>
-<summary><b>Links open in a small Zen window instead of the space I picked</b></summary>
+<summary><b>Zen opens links in a small window or in another space than the one I picked</b></summary>
 
-That's Zen's *Little Zen*: from Zen 1.25 it opens links from other apps in a small window, which ignores the space Browserdoor asks for. Browserdoor notices this, says so in the picker and offers **Turn Off Little Zen…** under *Settings → Targets*. It sets Zen's "Default route for external links" to "Most recent space" (your routes in Zen stay); quit Zen before you click it. You can also set it yourself in Zen under Library → Routing.
+From Zen 1.25, Zen sends links from other apps to its own "Default route for external links": a small window (*Little Zen*) unless you changed it. Any route but "Most recent space" ignores the space Browserdoor asks for. Browserdoor notices this, says so in the picker and offers **Use the Space I Pick…** under *Settings → Targets*, which sets the route to "Most recent space"; quit Zen before you click it. You can also set it yourself in Zen under Library → Routing.
+
+Routes you made in Zen for certain sites always win over Browserdoor's choice. If only some links land in the wrong space, look for a route that matches them there.
 </details>
 
 <details>

@@ -57,10 +57,13 @@ public struct LinkOpener {
     }
 
     /// Opens `links` in `target` with the commands its browser family gives, and brings the app
-    /// forward afterwards if the family asks for it.
-    public func open(_ links: [URL], in target: Target) {
+    /// forward afterwards if the family asks for it. `privately`: in a private window; a browser
+    /// without one (`Target.opensPrivately`) opens nothing.
+    public func open(_ links: [URL], in target: Target, privately: Bool = false) {
         let running = port.isRunning(app: target.appURL)
-        let commands = target.launchCommands(for: links, appIsRunning: running)
+        let commands = privately
+            ? target.privateLaunchCommands(for: links)
+            : target.launchCommands(for: links, appIsRunning: running)
         for command in commands {
             switch command {
             case let .run(executable, arguments): port.run(executable, arguments: arguments)

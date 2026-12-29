@@ -347,10 +347,10 @@
       </section>
     {:else if tab === "targets"}
       <section class="pane targets">
-        {#if view.littleZen}
+        {#if view.zenOverride}
           <div class="card warning" role="alert">
-            <span>{t("Zen opens links from other apps in Little Zen, so they don't go to the space you pick.")}</span>
-            <button onclick={() => run(settings.turnOffLittleZen())}>{t("Turn Off Little Zen…")}</button>
+            <span>{t("Zen sends links from other apps to its own default route, not to the space you pick.")}</span>
+            <button onclick={() => run(settings.removeZenOverride())}>{t("Use the Space I Pick…")}</button>
           </div>
         {/if}
         <div class="list" role="list">

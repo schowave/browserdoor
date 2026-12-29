@@ -1,7 +1,8 @@
 import Foundation
 
-/// Little Zen (SPEC 3.1): from Zen 1.25, links from other apps go to Zen's default route for
-/// external links, and without one to a little window that ignores `--space`. The route lives in
+/// Zen's default route for external links (SPEC 3.1): from Zen 1.25, links from other apps go
+/// where it points, whatever `--space` says: to a space, or without a route to a little window
+/// ("Little Zen"). Only `most-recent-space` leaves the choice to `--space`. The route lives in
 /// `<profile>/zen-space-routing.jsonlz4`. `fixtures/zen/routing.json` pins the results; the
 /// Windows app reads it too.
 public enum ZenRouting {
@@ -9,7 +10,6 @@ public enum ZenRouting {
     /// First Zen version whose links from other apps go to Little Zen by default.
     static let littleZenVersion = [1, 25]
     static let routeKey = "defaultRouteExternal"
-    static let littleWindow = "little-window"
     static let mostRecentSpace = "most-recent-space"
 
     public enum WriteError: LocalizedError, Equatable {
@@ -22,15 +22,14 @@ public enum ZenRouting {
         }
     }
 
-    /// Whether Zen `version` sends links from other apps to Little Zen, given its routing file
-    /// (nil: there is none, so Zen's default applies). A file that can't be read gives false:
+    /// Whether the default route of Zen `version` overrides the space chosen in the picker, given
+    /// its routing file (nil: there is none, so Zen's default, Little Zen, applies). A file that can't be read gives false:
     /// Browserdoor can't tell, and wouldn't overwrite it.
-    static func opensInLittleZen(version: String?, routingFile data: Data?) -> Bool {
+    static func overridesSpace(version: String?, routingFile data: Data?) -> Bool {
         guard Discovery.versionAtLeast(version, littleZenVersion) else { return false }
         guard let data else { return true }
         guard let object = try? routes(data) else { return false }
-        let route = object[routeKey] as? String
-        return route == nil || route == littleWindow
+        return object[routeKey] as? String != mostRecentSpace
     }
 
     /// The routing file with the default route for external links set to the most recent space;
@@ -55,9 +54,9 @@ public enum ZenRouting {
     }
 }
 
-/// Zen sends links from other apps to Little Zen, so the space chosen in the picker is ignored
-/// (SPEC 3.1). `TargetCatalog.turnOffLittleZen` sets Zen's route back, while Zen isn't running.
-public struct LittleZen: Equatable, Sendable {
+/// Zen's default route sends links from other apps to Little Zen or to one space, so the space
+/// chosen in the picker is ignored (SPEC 3.1). `TargetCatalog.removeZenOverride` sets Zen's route back, while Zen isn't running.
+public struct ZenOverride: Equatable, Sendable {
     /// The Zen app, to tell whether it is running.
     public var app: URL
     /// `zen-space-routing.jsonlz4` in the profile Browserdoor reads the spaces from.

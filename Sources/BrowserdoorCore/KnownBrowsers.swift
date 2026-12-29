@@ -36,6 +36,8 @@ public enum KnownBrowsers {
         "company.thebrowser.dia",
         "com.sigmaos.sigmaos.macos",
         "com.naver.Whale",
+        "ai.perplexity.comet",
+        "net.imput.helium",
         "ru.yandex.desktop.yandex-browser",
     ]
 }

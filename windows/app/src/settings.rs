@@ -97,6 +97,15 @@ fn edit(app: &AppHandle, f: impl FnOnce(&mut CatalogState)) -> SettingsView {
     view(app, None)
 }
 
+/// The config file changed outside this window: forget the catalog being edited and, if the window
+/// is open, have it load again.
+pub fn config_changed(app: &AppHandle) {
+    if let Ok(mut c) = app.state::<AppState>().catalog.lock() {
+        *c = None;
+    }
+    let _ = app.emit_to(LABEL, "settings-changed", ());
+}
+
 #[tauri::command]
 pub fn settings_state(app: AppHandle) -> SettingsView {
     // A fresh look at the system each time the window asks (it asks when it comes to the front).
@@ -238,33 +247,33 @@ pub async fn settings_pick_zen_profile(app: AppHandle) -> SettingsView {
 /// Sets Zen's default route for external links to the most recent space, after asking (SPEC 3.1).
 /// While Zen runs it only asks to quit Zen: a running Zen would write its own copy back.
 #[tauri::command]
-pub async fn settings_turn_off_little_zen(app: AppHandle) -> SettingsView {
+pub async fn settings_remove_zen_override(app: AppHandle) -> SettingsView {
     // Decide on a fresh look at Zen's routing file, not on the state the window last showed.
     if let Ok(mut c) = app.state::<AppState>().catalog.lock() {
         *c = None;
     }
-    let Some(little_zen) = with_catalog(&app, |c| c.little_zen.clone()) else { return view(&app, None) };
-    if system::is_running(&little_zen.exe) {
+    let Some(zen_override) = with_catalog(&app, |c| c.zen_override.clone()) else { return view(&app, None) };
+    if system::is_running(&zen_override.exe) {
         app.dialog()
-            .message(t("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again."))
+            .message(t("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Use the Space I Pick…” again."))
             .title(t("Quit Zen First"))
             .blocking_show();
         return view(&app, None);
     }
     let confirmed = app
         .dialog()
-        .message(t("Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing."))
-        .title(t("Turn Off Little Zen?"))
-        .buttons(MessageDialogButtons::OkCancelCustom(t("Turn Off"), t("Cancel")))
+        .message(t("Zen opens links from other apps where its “Default route for external links” points: in Little Zen, a small window, or always in the same space. Either way it ignores the space you pick in Browserdoor. Browserdoor sets that route to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing."))
+        .title(t("Use the Space You Pick in Browserdoor?"))
+        .buttons(MessageDialogButtons::OkCancelCustom(t("Change Setting"), t("Cancel")))
         .blocking_show();
     if !confirmed {
         return view(&app, None);
     }
     let env = env();
     if let Err(e) =
-        (TargetCatalog { environment: &env, config_path: prefs::config_path() }).turn_off_little_zen(&little_zen)
+        (TargetCatalog { environment: &env, config_path: prefs::config_path() }).remove_zen_override(&zen_override)
     {
-        system::log(&format!("turning off Little Zen failed: {e}"));
+        system::log(&format!("changing Zen's default route failed: {e}"));
         app.dialog()
             .message(t("Couldn't change Zen's setting: {e}").replace("{e}", &e))
             .kind(MessageDialogKind::Error)

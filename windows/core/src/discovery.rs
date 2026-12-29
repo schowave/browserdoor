@@ -6,7 +6,7 @@ use crate::families::{self, ZenSpace};
 use crate::paths;
 use crate::target::{Target, TargetKind};
 use crate::target_id::TargetId;
-use crate::zen_routing::{self, LittleZen};
+use crate::zen_routing::{self, ZenOverride};
 
 /// A browser registered under `Software\Clients\StartMenuInternet` (HKCU or HKLM).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,17 +211,17 @@ impl Discovery<'_> {
         self.text(&paths::join(paths::parent(exe), "application.ini")).and_then(|ini| families::gecko_app_version(&ini))
     }
 
-    /// Set if a Zen space is among `targets` and that Zen sends links from other apps to Little
-    /// Zen (SPEC 3.1). Its routing file is read again each time.
-    pub fn little_zen(&self, targets: &[Target]) -> Option<LittleZen> {
+    /// Set if a Zen space is among `targets` and that Zen's default route overrides the space
+    /// (SPEC 3.1). Its routing file is read again each time.
+    pub fn zen_override(&self, targets: &[Target]) -> Option<ZenOverride> {
         let exe = targets.iter().find_map(|t| match &t.kind {
             TargetKind::ZenSpace { exe, .. } => Some(exe),
             _ => None,
         })?;
         let routing_file = paths::join(&self.zen_profile()?, zen_routing::FILE_NAME);
         let data = self.environment.contents(&routing_file);
-        zen_routing::opens_in_little_zen(self.zen_version(exe).as_deref(), data.as_deref())
-            .then(|| LittleZen { exe: exe.clone(), routing_file })
+        zen_routing::overrides_space(self.zen_version(exe).as_deref(), data.as_deref())
+            .then(|| ZenOverride { exe: exe.clone(), routing_file })
     }
 }
 

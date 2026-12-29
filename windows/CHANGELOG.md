@@ -2,6 +2,14 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
+## Unreleased
+
+- **Always open … in the target I pick**: check it in the picker (Ctrl+D) and your next choice also makes a rule for that host. You find it under Settings → Rules.
+- Hold Alt while you pick to open the link in a private window: in Chrome, Edge, Brave, Vivaldi, Chromium, Helium, Firefox, Zen, LibreWolf, Waterfox and Floorp. For other browsers the picker says that it can't.
+- Links from Outlook and Teams show where they really go instead of Microsoft's Safe Links address, and rules match that host too. They still open through Microsoft's check.
+- Comet and Helium are listed with their profiles. If you used one of them before, set its name, key and rules again.
+- Browserdoor now also notices when Zen sends links from other apps to a fixed space instead of the one you pick, not only to its Little Zen window. The button under Settings → Targets is now called **Use the Space I Pick…**.
+
 ## 0.3.1 – 2026-12-22
 
 - Settings → Rules is easier to read: each rule reads as a sentence ("Links from 1Password to login.microsoftonline.com open in Zen · Work"), the long explanation above the list is down to one line, and **+ Add a rule** opens the form for a new rule.

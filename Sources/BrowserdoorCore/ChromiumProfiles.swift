@@ -13,6 +13,8 @@ public struct ChromiumBrowser: Equatable, Sendable {
         .init(bundleId: "com.microsoft.edgemac", dataDirectory: "Microsoft Edge"),
         .init(bundleId: "com.vivaldi.Vivaldi", dataDirectory: "Vivaldi"),
         .init(bundleId: "org.chromium.Chromium", dataDirectory: "Chromium"),
+        .init(bundleId: "ai.perplexity.comet", dataDirectory: "Comet"),
+        .init(bundleId: "net.imput.helium", dataDirectory: "net.imput.helium"),
     ]
 
     public func localStateURL(home: URL) -> URL {
@@ -103,10 +105,14 @@ struct ChromiumProfileKind: TargetKind {
     var app: URL
     var profileDirectory: String
 
+    var profileArguments: [String] {
+        ["--profile-directory=\(profileDirectory)"]
+    }
+
     func launchCommands(for urls: [URL], appIsRunning _: Bool) -> [LaunchCommand] {
         [.run(
             executable: URL(fileURLWithPath: "/usr/bin/open"),
-            arguments: ["-na", app.path, "--args", "--profile-directory=\(profileDirectory)"] + urls.map(\.absoluteString)
+            arguments: ["-na", app.path, "--args"] + profileArguments + urls.map(\.absoluteString)
         )]
     }
 }

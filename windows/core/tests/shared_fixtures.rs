@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use browserdoor_core::config::{Rule, domain_rules_for_older_versions, migrating_domain_rules};
 use browserdoor_core::families::{ZenSpace, zen_spaces_from_session_file};
-use browserdoor_core::{CatalogState, Config, Opener, Target, TargetKind, domain_rules, rules, zen_routing};
+use browserdoor_core::{
+    CatalogState, Config, Opener, Target, TargetKind, domain_rules, rules, safe_links, zen_routing,
+};
 use serde::Deserialize;
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -33,16 +35,16 @@ fn routing_file(value: &serde_json::Value) -> Option<Vec<u8>> {
 }
 
 #[test]
-fn tells_little_zen_as_macos_does() {
+fn tells_whether_zen_overrides_the_space_as_macos_does() {
     let cases: serde_json::Value = serde_json::from_slice(&fixture("zen/routing.json")).unwrap();
-    let cases = cases["littleZen"].as_array().unwrap();
+    let cases = cases["overrides"].as_array().unwrap();
     assert!(!cases.is_empty());
     for case in cases {
         let version = case["version"].as_str().unwrap();
         let file = routing_file(&case["file"]);
         assert_eq!(
-            zen_routing::opens_in_little_zen(Some(version), file.as_deref()),
-            case["littleZen"].as_bool().unwrap(),
+            zen_routing::overrides_space(Some(version), file.as_deref()),
+            case["overrides"].as_bool().unwrap(),
             "{version} {}",
             case["file"]
         );
@@ -50,7 +52,7 @@ fn tells_little_zen_as_macos_does() {
 }
 
 #[test]
-fn turns_little_zen_off_as_macos_does() {
+fn sets_zens_default_route_as_macos_does() {
     let cases: serde_json::Value = serde_json::from_slice(&fixture("zen/routing.json")).unwrap();
     let cases = cases["set"].as_array().unwrap();
     assert!(!cases.is_empty());
@@ -189,5 +191,19 @@ fn matches_rules_as_macos_does() {
             let target = rules::target_for(&group.rules, &case.link, opener.as_ref());
             assert_eq!(target, case.target.as_deref(), "{} {:?}", case.link, case.opener);
         }
+    }
+}
+
+/// `fixtures/safe-links/cases.json`: where a Microsoft Safe Link leads.
+#[test]
+fn reads_safe_links_as_macos_does() {
+    let cases: serde_json::Value = serde_json::from_slice(&fixture("safe-links/cases.json")).unwrap();
+    let cases = cases["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let link = case["link"].as_str().unwrap();
+        let destination = case["destination"].as_str();
+        assert_eq!(safe_links::is_wrapped(link), destination.is_some(), "{link}");
+        assert_eq!(safe_links::destination(link), destination.unwrap_or(link));
     }
 }

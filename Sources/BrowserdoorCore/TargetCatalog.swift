@@ -27,7 +27,7 @@ public struct TargetCatalog {
         // Only refusals of this load count.
         _ = environment.takeDeniedFiles()
         let discovery = discovery(config)
-        var state = withLittleZen(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: unreadable))
+        var state = withZenOverride(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: unreadable))
         state.browsersWithoutAccess = withoutAccess(discovery)
         return state
     }
@@ -35,14 +35,26 @@ public struct TargetCatalog {
     /// Sets Zen's default route for external links to the most recent space, keeping the rest of
     /// its routing file (SPEC 3.1). Only while Zen isn't running: a running Zen keeps the file in
     /// memory and would write its own copy back.
-    public func turnOffLittleZen(_ littleZen: LittleZen) throws {
+    public func removeZenOverride(_ zenOverride: ZenOverride) throws {
         let data: Data?
         do {
-            data = try Data(contentsOf: littleZen.routingFile)
+            data = try Data(contentsOf: zenOverride.routingFile)
         } catch CocoaError.fileReadNoSuchFile {
             data = nil
         }
-        try ZenRouting.settingMostRecentSpace(data).write(to: littleZen.routingFile, options: .atomic)
+        try ZenRouting.settingMostRecentSpace(data).write(to: zenOverride.routingFile, options: .atomic)
+    }
+
+    /// Adds a rule that sends links to `host` to target `id`, in place of one for that host
+    /// ("Always open … here" in the picker, SPEC 4.1). Works on the config file as it is now, so
+    /// changes made since the picker opened stay; throws if it can't be read or written.
+    public func addRule(host: String, target id: String) throws {
+        let config = try Config.load(from: configURL)
+        var state = CatalogState(base: config, targets: [], configIsUnreadable: false)
+        state.setRule(app: nil, host: host, target: id)
+        var changed = config
+        changed.rules = state.rules
+        try changed.save(to: configURL)
     }
 
     /// Writes the edits. Re-discovers when the edit changes what can be discovered (extra apps,
@@ -53,13 +65,13 @@ public struct TargetCatalog {
         try config.save(to: configURL)
         let rediscover = config.extraApps != state.base.extraApps || config.zen != state.base.zen
         guard rediscover else {
-            var saved = withLittleZen(CatalogState(base: config, targets: state.targets, configIsUnreadable: false))
+            var saved = withZenOverride(CatalogState(base: config, targets: state.targets, configIsUnreadable: false))
             saved.browsersWithoutAccess = state.browsersWithoutAccess
             return saved
         }
         _ = environment.takeDeniedFiles()
         let discovery = discovery(config)
-        var saved = withLittleZen(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: false))
+        var saved = withZenOverride(CatalogState(base: config, targets: discovery.discover(), configIsUnreadable: false))
         saved.browsersWithoutAccess = withoutAccess(discovery)
         return saved
     }
@@ -76,19 +88,19 @@ public struct TargetCatalog {
         return names
     }
 
-    /// The state, with `littleZen` set if a Zen space is a target and that Zen sends links from
-    /// other apps to Little Zen (SPEC 3.1). Its routing file is read again each time.
-    private func withLittleZen(_ state: CatalogState) -> CatalogState {
+    /// The state, with `zenOverride` set if a Zen space is a target and that Zen's default
+    /// route overrides the space (SPEC 3.1). Its routing file is read again each time.
+    private func withZenOverride(_ state: CatalogState) -> CatalogState {
         guard
             let zen = state.targets.lazy.compactMap({ $0.kind as? ZenSpaceKind }).first,
             let profile = zen.profile ?? ZenBrowser.defaultProfile(environment)
         else { return state }
         let file = profile.appendingPathComponent(ZenRouting.fileName)
-        guard ZenRouting.opensInLittleZen(version: zen.version, routingFile: environment.contents(of: file)) else {
+        guard ZenRouting.overridesSpace(version: zen.version, routingFile: environment.contents(of: file)) else {
             return state
         }
         var state = state
-        state.littleZen = LittleZen(app: zen.app, routingFile: file)
+        state.zenOverride = ZenOverride(app: zen.app, routingFile: file)
         return state
     }
 
@@ -118,8 +130,8 @@ public struct CatalogState {
     public internal(set) var rules: [Config.Rule]
     /// The config file exists but couldn't be parsed; defaults are in use and saving replaces it.
     public let configIsUnreadable: Bool
-    /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); nil if not.
-    public internal(set) var littleZen: LittleZen?
+    /// Zen's default route for links from other apps overrides the space (SPEC 3.1); nil if not.
+    public internal(set) var zenOverride: ZenOverride?
     /// Browsers (app names) whose data macOS didn't let Browserdoor read (SPEC 3.7): their
     /// targets are the last ones read, or a single entry.
     public internal(set) var browsersWithoutAccess: [String] = []

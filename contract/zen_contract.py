@@ -16,6 +16,8 @@
    reads the route that was written.
 4. Running: Zen sits in Alpha; a second `zen --profile P --space <Beta> URL` hands the URL to
    the running instance, which opens it in Beta and switches to Beta.
+5. With a space as the default route, or a matching route of Zen's own, the link opens there
+   although `--space` says Beta: what Browserdoor's notice is about (SPEC 3.1).
 
 The profile is a temporary directory, so the user's own Zen is never touched, even while it
 runs. Usage: uv run contract/zen_contract.py --zen <path to the zen executable>
@@ -64,6 +66,8 @@ LITTLE_ZEN_VERSION = (1, 25)
 COLD_URL = "https://example.com/?browserdoor=cold"
 WARM_URL = "https://example.org/?browserdoor=warm"
 NAME_URL = "https://example.net/?browserdoor=name"
+FIXED_URL = "https://example.com/?browserdoor=fixed"
+ROUTED_URL = "https://example.com/?browserdoor=contract-routed"
 
 
 def log(msg: str) -> None:
@@ -320,6 +324,23 @@ def main() -> None:
         st = wait_active(zen, alpha)
         expect_in_space(st, NAME_URL, alpha, "running Zen with --space <name>")
         zen.quit()
+
+        # 6. What Browserdoor warns about and what it can't change (SPEC 3.1): a default route to a
+        #    space overrides --space, and so does one of Zen's own routes that fits the link.
+        if little_zen:
+            kept = read_mozlz4(routing_path)
+            overrides = [
+                ("a default route to a space", FIXED_URL, {**kept, "defaultRouteExternal": alpha["uuid"]}),
+                ("a matching route", ROUTED_URL, {**kept, "routes": [
+                    {"id": "r1", "reference": "contract-routed", "matchType": "contains", "openIn": alpha["uuid"]}]}),
+            ]
+            for name, url, content in overrides:
+                write_mozlz4_literals(routing_path, content)
+                zen.start("--space", beta["uuid"], url)
+                zen.wait_for_tab(url)
+                st = wait_active(zen, alpha)
+                expect_in_space(st, url, alpha, f"{name} overrides --space")
+                zen.quit()
         log("all checks passed")
     finally:
         zen.quit()

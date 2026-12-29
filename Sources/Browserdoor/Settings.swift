@@ -42,6 +42,9 @@ final class SettingsModel {
     /// LaunchServices' answers for the apps looked up so far, by bundle ID; forgotten on `reload`.
     @ObservationIgnored private var ruleAppCache: [String: RuleApp] = [:]
 
+    /// The picker saved a rule: an open settings window must not write its older copy over it.
+    static let configChanged = Notification.Name("BrowserdoorConfigChanged")
+
     private let environment = SystemEnvironment.forDiscovery()
     private var catalog: TargetCatalog {
         TargetCatalog(environment: environment)
@@ -54,6 +57,9 @@ final class SettingsModel {
         BrowserDataAccess.note(state)
         // After Ask Again (SPEC 3.7): show what macOS answered. Errors on screen stay.
         NotificationCenter.default.addObserver(forName: BrowserDataAccess.didRead, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reloadTargets() }
+        }
+        NotificationCenter.default.addObserver(forName: Self.configChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reloadTargets() }
         }
         NotificationCenter.default.addObserver(forName: DefaultBrowser.mayHaveChanged, object: nil, queue: .main) { [weak self] _ in
@@ -95,29 +101,29 @@ final class SettingsModel {
     /// Sets Zen's default route for external links to the most recent space, after asking
     /// (SPEC 3.1). While Zen runs it only asks to quit Zen: a running Zen would write its own
     /// copy of the setting back.
-    func turnOffLittleZen() {
+    func removeZenOverride() {
         // Decide on a fresh look at Zen's routing file, not on the state the window last showed.
         reload()
-        guard let littleZen = state.littleZen else { return }
-        let zenID = Bundle(url: littleZen.app)?.bundleIdentifier
+        guard let zenOverride = state.zenOverride else { return }
+        let zenID = Bundle(url: zenOverride.app)?.bundleIdentifier
         let zenRuns = NSWorkspace.shared.runningApplications.contains { app in
-            app.bundleURL?.standardizedFileURL == littleZen.app.standardizedFileURL
+            app.bundleURL?.standardizedFileURL == zenOverride.app.standardizedFileURL
                 || (zenID != nil && app.bundleIdentifier == zenID)
         }
         let alert = NSAlert()
         if zenRuns {
             alert.messageText = L("Quit Zen First")
-            alert.informativeText = L("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again.")
+            alert.informativeText = L("Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Use the Space I Pick…” again.")
             alert.runModal()
             return
         }
-        alert.messageText = L("Turn Off Little Zen?")
-        alert.informativeText = L("Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing.")
-        alert.addButton(withTitle: L("Turn Off"))
+        alert.messageText = L("Use the Space You Pick in Browserdoor?")
+        alert.informativeText = L("Zen opens links from other apps where its “Default route for external links” points: in Little Zen, a small window, or always in the same space. Either way it ignores the space you pick in Browserdoor. Browserdoor sets that route to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing.")
+        alert.addButton(withTitle: L("Change Setting"))
         alert.addButton(withTitle: L("Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
-            try catalog.turnOffLittleZen(littleZen)
+            try catalog.removeZenOverride(zenOverride)
             reload()
         } catch CocoaError.fileReadNoPermission, CocoaError.fileWriteNoPermission {
             // Zen's data is refused (SPEC 3.7): the warning came from the last copy.
@@ -581,15 +587,15 @@ private struct TargetsTab: View {
                     Button(L("Allow Access…")) { BrowserDataAccess.openSystemSettings() }
                 }
             }
-            if model.state.littleZen != nil {
+            if model.state.zenOverride != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         .accessibilityHidden(true)
-                    Text(L("Zen opens links from other apps in Little Zen, so they don't go to the space you pick."))
+                    Text(L("Zen sends links from other apps to its own default route, not to the space you pick."))
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Button(L("Turn Off Little Zen…")) { model.turnOffLittleZen() }
+                    Button(L("Use the Space I Pick…")) { model.removeZenOverride() }
                 }
             }
             Text(L("Drag to reorder. Hidden targets don't appear in the picker. Without a custom key, targets get number keys. Right-click a target for more."))

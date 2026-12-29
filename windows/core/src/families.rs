@@ -53,6 +53,11 @@ pub const CHROMIUM_BROWSERS: &[ChromiumBrowser] = &[
     },
     ChromiumBrowser { exe_suffix: r"\Vivaldi\Application\vivaldi.exe", data_directory: r"Vivaldi\User Data" },
     ChromiumBrowser { exe_suffix: r"\Chromium\Application\chrome.exe", data_directory: r"Chromium\User Data" },
+    ChromiumBrowser {
+        exe_suffix: r"\Perplexity\Comet\Application\comet.exe",
+        data_directory: r"Perplexity\Comet\User Data",
+    },
+    ChromiumBrowser { exe_suffix: r"\imput\Helium\Application\chrome.exe", data_directory: r"imput\Helium\User Data" },
 ];
 
 pub fn chromium_browser(exe: &str) -> Option<&'static ChromiumBrowser> {
@@ -366,6 +371,16 @@ mod tests {
                 .unwrap()
                 .data_directory,
             r"Google\Chrome SxS\User Data"
+        );
+        assert_eq!(
+            chromium_browser(r"C:\Program Files\imput\Helium\Application\chrome.exe").unwrap().data_directory,
+            r"imput\Helium\User Data"
+        );
+        assert_eq!(
+            chromium_browser(r"C:\Users\a\AppData\Local\Perplexity\Comet\Application\comet.exe")
+                .unwrap()
+                .data_directory,
+            r"Perplexity\Comet\User Data"
         );
         assert!(chromium_browser(r"C:\Program Files\Opera\opera.exe").is_none());
     }

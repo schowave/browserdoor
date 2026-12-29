@@ -10,7 +10,7 @@ use crate::domain_rules;
 use crate::rules::{self, Opener};
 use crate::target::Target;
 use crate::target_id::TargetId;
-use crate::zen_routing::{self, LittleZen};
+use crate::zen_routing::{self, ZenOverride};
 
 /// One row of the settings window's target list: a discovered target plus its user settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,14 +82,14 @@ impl TargetCatalog<'_> {
             Err(_) => (Config::default(), true),
         };
         let targets = self.discover(&config);
-        self.with_little_zen(CatalogState::new(config, targets, unreadable))
+        self.with_zen_override(CatalogState::new(config, targets, unreadable))
     }
 
     /// Sets Zen's default route for external links to the most recent space, keeping the rest of
     /// its routing file (SPEC 3.1). Only while Zen isn't running: a running Zen keeps the file in
     /// memory and would write its own copy back.
-    pub fn turn_off_little_zen(&self, little_zen: &LittleZen) -> Result<(), String> {
-        let path = PathBuf::from(&little_zen.routing_file);
+    pub fn remove_zen_override(&self, zen_override: &ZenOverride) -> Result<(), String> {
+        let path = PathBuf::from(&zen_override.routing_file);
         let data = match std::fs::read(&path) {
             Ok(data) => Some(data),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -105,6 +105,17 @@ impl TargetCatalog<'_> {
         })
     }
 
+    /// Adds a rule that sends links to `host` to `target`, in place of one for that host ("Always
+    /// open … here" in the picker, SPEC 4.1). Works on the config file as it is now, so changes
+    /// made since the picker opened stay; fails if it can't be read or written.
+    pub fn add_rule(&self, host: &str, target: &str) -> Result<(), ConfigError> {
+        let mut config = Config::load(&self.config_path)?;
+        let mut state = CatalogState::new(config.clone(), vec![], false);
+        state.set_rule(None, host, target);
+        config.rules = Some(state.rules);
+        config.save(&self.config_path)
+    }
+
     /// Writes the edits. Re-discovers when an edit changes what can be discovered (extra apps,
     /// Zen profile); returns the state to continue editing with.
     pub fn save(&self, state: &CatalogState) -> Result<CatalogState, ConfigError> {
@@ -112,7 +123,7 @@ impl TargetCatalog<'_> {
         config.save(&self.config_path)?;
         let rediscover = config.extra_apps != state.base.extra_apps || config.zen != state.base.zen;
         let targets = if rediscover { self.discover(&config) } else { state.targets.clone() };
-        Ok(self.with_little_zen(CatalogState::new(config, targets, false)))
+        Ok(self.with_zen_override(CatalogState::new(config, targets, false)))
     }
 
     fn discover(&self, config: &Config) -> Vec<Target> {
@@ -127,9 +138,9 @@ impl TargetCatalog<'_> {
         }
     }
 
-    /// The state, with `little_zen` set if Zen sends links from other apps to Little Zen.
-    fn with_little_zen(&self, mut state: CatalogState) -> CatalogState {
-        state.little_zen = self.discovery(&state.base).little_zen(&state.targets);
+    /// The state, with `zen_override` set if Zen's default route overrides the space.
+    fn with_zen_override(&self, mut state: CatalogState) -> CatalogState {
+        state.zen_override = self.discovery(&state.base).zen_override(&state.targets);
         state
     }
 }
@@ -149,8 +160,8 @@ pub struct CatalogState {
     pub rules: Vec<Rule>,
     /// The config file exists but couldn't be parsed; defaults are in use, saving replaces it.
     pub config_is_unreadable: bool,
-    /// Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1); None if not.
-    pub little_zen: Option<LittleZen>,
+    /// Zen's default route for links from other apps overrides the space (SPEC 3.1); None if not.
+    pub zen_override: Option<ZenOverride>,
     base: Config,
 }
 
@@ -180,7 +191,7 @@ impl CatalogState {
             zen_profile_path: base.zen.as_ref().and_then(|z| z.profile_path.clone()),
             rules: base.rules.clone().unwrap_or_default(),
             config_is_unreadable,
-            little_zen: None,
+            zen_override: None,
             base,
         }
     }

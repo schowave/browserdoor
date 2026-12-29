@@ -23,8 +23,18 @@ impl LinkOpener<'_> {
     /// family asks for it.
     pub fn open(&self, links: &[String], target: &Target) {
         let running = self.port.is_running(target.exe());
-        let commands = target.launch_commands(links, running);
-        for c in &commands {
+        self.run(&target.launch_commands(links, running), target, running);
+    }
+
+    /// Like [`LinkOpener::open`], in a private window; a browser without one
+    /// ([`Target::opens_privately`]) opens nothing.
+    pub fn open_privately(&self, links: &[String], target: &Target) {
+        let running = self.port.is_running(target.exe());
+        self.run(&target.private_launch_commands(links), target, running);
+    }
+
+    fn run(&self, commands: &[LaunchCommand], target: &Target, running: bool) {
+        for c in commands {
             self.port.run(c);
         }
         if running && !commands.is_empty() && target.activates_after_remote_command() {
@@ -74,6 +84,9 @@ mod tests {
         };
         LinkOpener { port: &port }.open(&["https://a.com/".into()], &t);
         assert_eq!(*port.calls.borrow(), ["run zen.exe --space {u} https://a.com/", "activate zen.exe"]);
+        port.calls.borrow_mut().clear();
+        LinkOpener { port: &port }.open_privately(&["https://a.com/".into()], &t);
+        assert_eq!(*port.calls.borrow(), ["run zen.exe --private-window https://a.com/", "activate zen.exe"]);
     }
 
     #[test]

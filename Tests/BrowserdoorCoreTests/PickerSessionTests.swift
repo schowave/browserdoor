@@ -55,7 +55,6 @@ struct PickerSessionTests {
         var s = session()
         #expect(s.handle(key(18, "1", .command)) == nil)
         #expect(s.handle(key(18, "1", .control)) == nil)
-        #expect(s.handle(key(18, "1", .option)) == nil)
         #expect(s.handle(key(8, "c", [.command, .shift])) == nil)
     }
 
@@ -130,6 +129,81 @@ struct PickerSessionTests {
         var empty = PickerSession(links: [a], entries: [], defaultIndex: nil)
         #expect(empty.handle(.settingsButton) == [.close, .openSettings])
         #expect(empty.handle(key(115, nil)) == [])
+    }
+
+    // MARK: Private window (SPEC 4.4)
+
+    private func browsers() -> [PickerEntry] {
+        [("chromium:com.google.Chrome:Default", "1"), ("app:com.apple.Safari", "2")].map { id, key in
+            PickerEntry(target: Target(id: id, name: id, kind: .app(URL(fileURLWithPath: "/Applications/x.app"))),
+                        label: id, hotkey: key)
+        }
+    }
+
+    @Test func optionOpensPrivately() {
+        let entries = browsers()
+        let privately: [PickerEffect] = [.close, .open([a], in: entries[0].target, privately: true)]
+        var s = PickerSession(links: [a], entries: entries, defaultIndex: 0)
+        #expect(s.handle(key(18, "1", .option)) == privately)
+        #expect(s.handle(key(18, "1", [.option, .shift])) == privately)
+        #expect(s.handle(key(36, "\r", .option)) == privately)
+        #expect(s.handle(.click(row: 0, privately: true)) == privately)
+        #expect(s.handle(key(18, "1", [.option, .command])) == nil)
+    }
+
+    @Test func aBrowserWithoutAPrivateWindowKeepsThePickerOpenAndSaysSo() {
+        var s = PickerSession(links: [a], entries: browsers(), defaultIndex: 0)
+        #expect(s.withoutPrivateWindow == nil)
+        #expect(s.handle(key(19, "2", .option)) == [])
+        #expect(s.withoutPrivateWindow == "app:com.apple.Safari")
+    }
+
+    // MARK: Always open here (SPEC 4.1)
+
+    private func catalog(_ rules: [Config.Rule] = [], unreadable: Bool = false) -> CatalogState {
+        CatalogState(base: Config(rules: rules), targets: browsers().map(\.target), configIsUnreadable: unreadable)
+    }
+
+    private func opener(_ id: String) -> Opener {
+        Opener(pid: 1, executable: nil, bundleIds: [id], name: id)
+    }
+
+    @Test func aTickedAlwaysMakesTheChoiceARule() throws {
+        let safe = try #require(URL(string: "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fa.example%2Fx"))
+        var s = PickerSession(links: [a, safe], catalog: catalog())
+        #expect(s.alwaysHost == "a.example")
+        let target = s.entries[1].target
+        #expect(s.handle(.click(row: 1)) == [.close, .open([a, safe], in: target)])
+        #expect(s.handle(.alwaysButton) == [])
+        #expect(s.always)
+        #expect(s.handle(.click(row: 1)) == [.close, .open([a, safe], in: target), .addRule(host: "a.example", target: target)])
+        #expect(s.handle(.click(row: 0, privately: true))?.count == 2, "a private choice makes no rule")
+        #expect(s.handle(key(2, "d", .command)) == [])
+        #expect(!s.always)
+    }
+
+    @Test func alwaysIsOfferedOnlyWhereARuleForTheHostWouldDecide() {
+        let file = URL(fileURLWithPath: "/x.html")
+        #expect(PickerSession(links: [a, b], catalog: catalog()).alwaysHost == nil)
+        #expect(PickerSession(links: [file], catalog: catalog()).alwaysHost == nil)
+        #expect(PickerSession(links: [a], catalog: catalog(unreadable: true)).alwaysHost == nil)
+        // A rule for the opener whose target is gone would still come before one for the host.
+        let gone = catalog([Config.Rule(app: "com.chat", target: "gone")])
+        #expect(PickerSession(links: [a], catalog: gone, openers: [opener("com.chat")]).alwaysHost == nil)
+        #expect(PickerSession(links: [a], catalog: gone, openers: [opener("com.mail")]).alwaysHost == "a.example")
+        let hostGone = catalog([Config.Rule(host: "a.example", target: "gone")])
+        #expect(PickerSession(links: [a], catalog: hostGone).alwaysHost == "a.example")
+    }
+
+    @Test func aLinkToAnotherHostTakesAlwaysAway() {
+        var s = PickerSession(links: [a], catalog: catalog())
+        _ = s.handle(.alwaysButton)
+        s.add([a.appendingPathComponent("more")])
+        #expect(s.always)
+        s.add([b])
+        #expect(s.alwaysHost == nil)
+        #expect(!s.always)
+        #expect(s.handle(.click(row: 0))?.count == 2)
     }
 
     @Test func remembersTheDefaultRow() {
