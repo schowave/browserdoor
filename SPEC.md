@@ -7,7 +7,9 @@ Browserdoor is a link picker for macOS and Windows in the style of Browserosauru
 **Included**
 - Default browser for `http`, `https`, `.html` and `.webloc`
 - Picker with a mixed target list: Zen spaces, Chromium browsers × profiles, Firefox profiles, other browsers
-- Rules: links to a listed host, from a listed app, or both open in the rule's target without the picker (see 4.1)
+- Rules: links to a listed host, from a listed app, or both open in the rule's target without the picker (see 4.1); the picker can make one for the link it shows
+- Links wrapped by Microsoft Safe Links are shown and matched by the link inside (see 4.3)
+- Private windows, by holding a key in the picker (see 4.4)
 - Settings window, backed by a JSON configuration file
 - Installation via a Homebrew formula from a dedicated tap, or as a notarized DMG that updates itself (see 10.2)
 - Windows: the same app for Windows 11, installed with Scoop (see 2.1). The sections marked *Windows* say where it differs; everything else applies to both.
@@ -61,10 +63,11 @@ A **target** is an entry in the picker. Every target has a stable `id`, a displa
   - An emoji is shown directly; without an icon, the initial letter appears on the theme color.
 - **Version check**: `--space` exists from Zen 1.24 on (zen-browser/desktop#15074). If Zen is older (`CFBundleShortVersionString`) or the file can't be read, Zen appears as a single `app:` target.
 - **Opening**: If Zen is not running, Browserdoor starts it through LaunchServices (`open -a … --args --space …`), so Zen is not its child process; Zen keeps the space for its own launch (`zen.workspaces.cmdline-initial-workspace`). If Zen is running, the direct call hands over to the running instance and returns at once (tested with 1.24.1b); then Browserdoor activates Zen.
-- **Little Zen**: from Zen 1.25, links from other apps go to Zen's default route for external links, and a profile that never set one sends them to a little window ("Little Zen"), which ignores `--space`, on a cold start and in a running Zen alike. `--space` works only while that route is "Most recent space" (`"defaultRouteExternal": "most-recent-space"` in `<profile>/zen-space-routing.jsonlz4`, mozLz4 like the session file; in Zen: Library → Routing → "Default route for external links"). Zen reads the file when it starts and keeps it in memory while it runs. Zen 1.24 had no little window by default and opened such links in the most recent space.
-  - **Check** (`ZenRouting`, `CatalogState.littleZen`): whenever the catalog loads (every picker, the settings), if a Zen space is a target and that Zen is 1.25 or later (`CFBundleShortVersionString`; on Windows `application.ini`), Browserdoor reads the routing file of the profile it reads the spaces from. No file, no `defaultRouteExternal` string, or `little-window` means Little Zen. Any other route (`most-recent-space`, a space) is fine. A file Browserdoor can't read (no mozLz4, no JSON object) says nothing, because Browserdoor wouldn't overwrite it.
-  - **Notice**: the picker says so below its rows and opens the settings on the Targets pane when clicked; the Targets pane shows it with **Turn Off Little Zen…**.
-  - **Turning it off** (`TargetCatalog.turnOffLittleZen`), after a confirmation that says what changes: while Zen runs, Browserdoor only asks to quit it first (a running Zen keeps the file in memory and writes its own copy back), and doesn't quit it. Otherwise it reads the file again, sets `defaultRouteExternal` to `most-recent-space`, keeps every other key (Zen's routes), adds `routes: []` if missing, and writes it atomically as mozLz4 with one LZ4 sequence of literals only. A file it can't read is left alone and the error shown. No file yet: it creates one.
+- **Zen's default route**: from Zen 1.25, links from other apps go to Zen's default route for external links, on a cold start and in a running Zen alike, and every route but "Most recent space" overrides `--space`: a profile that never set one sends them to a little window ("Little Zen"), a route to a space sends them there. `--space` works only while that route is "Most recent space" (`"defaultRouteExternal": "most-recent-space"` in `<profile>/zen-space-routing.jsonlz4`, mozLz4 like the session file; in Zen: Library → Routing → "Default route for external links"). Zen reads the file when it starts and keeps it in memory while it runs. Zen 1.24 opened such links in the space `--space` names.
+  - **Check** (`ZenRouting.overridesSpace`, `CatalogState.zenOverride`): whenever the catalog loads (every picker, the settings), if a Zen space is a target and that Zen is 1.25 or later (`CFBundleShortVersionString`; on Windows `application.ini`), Browserdoor reads the routing file of the profile it reads the spaces from. No file, no `defaultRouteExternal` string, or any route but `most-recent-space` overrides the space. A file Browserdoor can't read (no mozLz4, no JSON object) says nothing, because Browserdoor wouldn't overwrite it.
+  - **Notice**: the picker says so below its rows and opens the settings on the Targets pane when clicked; the Targets pane shows it with **Use the Space I Pick…**.
+  - **Setting it** (`TargetCatalog.removeZenOverride`), after a confirmation that says what changes: while Zen runs, Browserdoor only asks to quit it first (a running Zen keeps the file in memory and writes its own copy back), and doesn't quit it. Otherwise it reads the file again, sets `defaultRouteExternal` to `most-recent-space`, keeps every other key (Zen's routes), adds `routes: []` if missing, and writes it atomically as mozLz4 with one LZ4 sequence of literals only. A file it can't read is left alone and the error shown. No file yet: it creates one.
+  - **Routes for certain links** (Zen's own rules, `routes`) override `--space` too, for the links they match. The user made them on purpose, so Browserdoor neither warns about them nor changes them.
 
 ### 3.2 Chromium browsers
 
@@ -76,6 +79,8 @@ A **target** is an entry in the picker. Every target has a stable `id`, a displa
   - `com.microsoft.edgemac` → `Microsoft Edge`
   - `com.vivaldi.Vivaldi` → `Vivaldi`
   - `org.chromium.Chromium` → `Chromium`
+  - `ai.perplexity.comet` → `Comet`
+  - `net.imput.helium` → `net.imput.helium`
 - **Profiles**: `<datadir>/Local State`, `profile.info_cache`: `<profileDir>` → `{name}`.
 - With **exactly one** profile the browser appears as one entry without a profile name; its ID stays `chromium:<bundleId>:<profileDir>`.
 
@@ -106,7 +111,7 @@ URLs reach the browsers as command-line arguments, so Browserdoor lets only `htt
 - **App ID** instead of bundle ID: the browser's key under `Software\Clients\StartMenuInternet`, or the path of the `.exe` for an added app. Target IDs keep their schemes (`zen:{uuid}`, `chromium:<appId>:<dir>`, `firefox:<appId>:<path>`, `app:<appId>`), so a configuration only works on the computer it was made on.
 - **Discovery** reads the browsers registered under `StartMenuInternet` in HKCU, then HKLM (64- and 32-bit view); the first entry per App ID and per `.exe` wins, Browserdoor's own entry and Internet Explorer (which only opens Edge on Windows 11) are skipped. That list holds browsers only, so there is no allowlist. Name: the key's default value, else `Capabilities\ApplicationName`; program: `shell\open\command`.
 - **Families** are recognized by the end of the `.exe` path:
-  - Chromium (data under `%LOCALAPPDATA%`): `\Google\Chrome\Application\chrome.exe` → `Google\Chrome\User Data`, likewise `Chrome Beta`, `Chrome Dev`, `Chrome SxS` (Canary), `BraveSoftware\Brave-Browser\Application\brave.exe`, `Microsoft\Edge…\Application\msedge.exe` (Edge, Beta, Dev), `Vivaldi\Application\vivaldi.exe`, `Chromium\Application\chrome.exe`. Profiles as in 3.2.
+  - Chromium (data under `%LOCALAPPDATA%`): `\Google\Chrome\Application\chrome.exe` → `Google\Chrome\User Data`, likewise `Chrome Beta`, `Chrome Dev`, `Chrome SxS` (Canary), `BraveSoftware\Brave-Browser\Application\brave.exe`, `Microsoft\Edge…\Application\msedge.exe` (Edge, Beta, Dev), `Vivaldi\Application\vivaldi.exe`, `Chromium\Application\chrome.exe`, `Perplexity\Comet\Application\comet.exe`, `imput\Helium\Application\chrome.exe`. Profiles as in 3.2.
   - Firefox: `\Mozilla Firefox\firefox.exe` with `%APPDATA%\Mozilla\Firefox`; profiles and profile groups as in 3.3.
   - Zen: `zen.exe` with `%APPDATA%\zen`; its version is `[App] Version` of the `application.ini` next to `zen.exe`; spaces as in 3.1. The Zen contract test (see 12) checks `--space` and the session file on Windows too.
 - **Added apps** (`extraApps`) are `.exe` paths; the name is the file's `FileDescription`. An `.exe` that no longer exists is listed in the settings for removal.
@@ -138,16 +143,20 @@ A floating, borderless `NSPanel` at the mouse position, kept within the visible 
 - Below it the targets: icon, name, key. The default target carries a `↩` mark, even while another row is selected. The selected row looks like a selected menu item (system selection color, white text).
 - Targets of the same app (Chromium and Firefox profiles) get a small lettered circle on the icon (`ProfileBadge`): the name's first letter, in a color from a fixed palette picked by a stable hash of the target ID. Zen spaces and apps listed once get none.
 - A "Copy URL" button.
+- Below the rows a checkbox "Always open <host> in the target I pick" (see 4.1), if a rule can be made for the link.
+- Below that a line saying which key opens a private window, if a visible target can (see 4.4).
 - If every target is hidden: "No visible targets" and a "Settings…" button.
 
 **Controls**
+- ⌥ held with a target's key, Return or a click opens a private window (see 4.4).
+- ⌘D checks or unchecks "Always open …".
 - A target's key opens it. Without configuration the keys are `1`–`9`, then `0`, in list order; the configuration can set one per target.
 - ↑/↓ and Tab/⇧Tab move the selection, Home/End jump to the first/last row, Return opens the selection. The default target is preselected, else the first row.
 - Hovering selects a row only once the mouse has moved 2 pt from where it was when the picker opened, so a pointer that happens to rest on a row doesn't replace the default.
 - Esc or a click outside closes the picker. ⌘C copies the URL(s). ⌘, closes the picker and opens the settings on the Targets pane.
 - For VoiceOver every row is a button with its name as label, its key and the `↩` mark as hint, and its selected state.
 - Links that arrive while the picker is open are collected; one choice opens all of them. Rules don't apply to them (see 4.1).
-- If Zen opens links in Little Zen (see 3.1), a line below the rows says so; clicking it closes the picker and opens the settings on the Targets pane.
+- If Zen's default route overrides the space (see 3.1), a line below the rows says so; clicking it closes the picker and opens the settings on the Targets pane.
 
 ### 4.1 Rules
 
@@ -162,15 +171,41 @@ A **rule** sends links to one target, without the picker (`rules`, see 5): the l
 - **Hosts**, as typed for a rule (the Rules pane, see 6.3) and as `host` in the file: trimmed; with `://` read as a URL, which must be `http` or `https`, otherwise as `https://<input>`, so `host:port/path` or a pasted link gives the host. Then it is checked like a link's host; anything else is refused. A normalized host normalizes to itself. Setting a rule replaces any rule for the same app and host, in its place.
 - **Hosts in the file** stay as written and are normalized only for matching; editing a rule's app keeps its host as written, and so does a host typed that stands for the same one.
 
+- **Made in the picker** ("Always open <host> in the target I pick"): the next choice in this picker opens the links and makes a domain rule for that host and target.
+  - Offered only if all links go to one host with a host name (normalized as above), the configuration is readable, and no rule that names the links' opener fits them: such a rule is more specific and would keep winning. A rule for the same host is replaced.
+  - The rule goes into the configuration file as it is at that moment (`TargetCatalog.addRule`), so edits made meanwhile stay; an open settings window reloads. If it can't be saved, the links open all the same and a dialog says so.
+  - Nothing is saved when the picker is closed without a choice, or when the choice opens a private window, because rules never open one.
+
 ### 4.2 Windows
 
 - A borderless, always-on-top window with an acrylic background, created hidden at startup so it appears without starting WebView2. It opens left of and above the mouse (24 × 12 px, scaled for the monitor) and stays 8 px inside the work area of the mouse's monitor (`placement`). The page reports its height, and the window is resized at the same spot.
-- Ctrl takes the place of ⌘ (Ctrl+C, Ctrl+,). Ctrl+Alt counts as AltGr, so a character typed with it can be a target's key.
+- Ctrl takes the place of ⌘ (Ctrl+C, Ctrl+D, Ctrl+,) and Alt that of ⌥. Ctrl+Alt counts as AltGr, not as Alt, so a character typed with it can be a target's key.
 - Hover selects only after the mouse has moved 2 px from where it was first seen over the picker.
 - Opener (see 4.1): an app opens a link by starting the default browser, so it is the parent process of the launch that brought the link; its name is the program's description. A parent that can't be read, or that started after the launch (its process ID was reused), is unknown. A link started through Explorer or a system broker names that process. The launch sends only the `.exe` path; the resident instance works out the name and the App IDs.
 - An opener's App IDs (`rules::app_id`): the path of its `.exe` without the version that apps which update themselves put in it, so a rule still fits after an update, and the path itself if that differs. Squirrel (Slack, Discord, GitHub Desktop) runs `…\slack\app-4.41.105\slack.exe`, whose App ID is `…\slack\slack.exe`, the launcher that stays next to the versioned folders; a packaged app runs from `…\WindowsApps\<name>_<version>_<architecture>_<resource>_<publisher>\…`, whose App ID has `<name>_<publisher>` (its package family) for that folder. The Rules tab offers an opener by its first App ID, and a program chosen there gets the same treatment. An app that keeps its version in its path in another way has to be picked again after an update.
 - Focus: the launch that brought the link lets the resident instance take the foreground (see 8.6). If Windows still refuses, the picker flashes in the taskbar instead of waiting without focus. When a rule opens the links, no window shows: the browser is allowed into the foreground as after a choice (see 3.6), and there is no such fallback.
 - The list is a listbox for screen readers (Narrator): each row an option with its name and key.
+
+### 4.3 Safe Links
+
+Outlook and Teams wrap links in `https://<region>.safelinks.protection.outlook.com/?url=<link>&…`, which hides where they go. `SafeLinks` reads the link inside, without any network access:
+- A link is wrapped if it is `http` or `https`, its host is `safelinks.protection.outlook.com` or a subdomain of it, and its first `url` parameter, percent-decoded once, is an `http` or `https` URL with a host. Anything else counts as it is.
+- The picker's header shows the link inside; its tooltip says that it opens through Microsoft Safe Links. Rules match the link inside, and "Always open …" names its host.
+- Browserdoor opens and copies the **original** link, so Microsoft's check still runs.
+
+### 4.4 Private windows
+
+⌥ (Windows: Alt) held with a target's key, Return or a click opens the links in a private window of that target (`PrivateWindow`), always through the command line, on macOS as `open -na <App> --args …`:
+
+| Browser | Arguments |
+|---|---|
+| Chrome (all channels), Brave, Vivaldi, Chromium, Helium | `--profile-directory=<dir> --incognito <url…>` |
+| Edge | `--profile-directory=<dir> --inprivate <url…>` |
+| Firefox, Zen, LibreWolf, Waterfox, Floorp | `--private-window <url>`, one call per URL, with the profile argument of 3.1 or 3.3 |
+
+- A private window in Zen belongs to no space, so `--space` is left out.
+- Every other browser (Safari, Opera, Arc, Comet, added apps) has no such argument, or none that was verified. The picker then opens nothing, stays open and says "Browserdoor can't open a private window in <name>"; it never falls back to a normal window.
+- Rules never open a private window.
 
 ## 5. Configuration
 
@@ -227,7 +262,7 @@ Rebuilt every time it opens, from cheap queries only, so the status lines are cu
 An `NSWindow` with a toolbar tab per pane, SwiftUI inside. It also opens when Browserdoor is started while it is running (e.g. via `browserdoor`). The window takes the selected pane's title and size and remembers its position; General, Rules and Advanced have a fixed size, Targets can be resized and keeps its size.
 - *General:* default browser status and button; "Start at login" (the LaunchAgent; the checkmark shows only whether it exists, not whether it is blocked in System Settings; an error shows below the switch); "Show in menu bar"; updates.
 - *Targets:* every discovered target with icon and profile badge, sorted by dragging, shown or hidden, renamed, a star for the default target.
-  - If Zen opens links in Little Zen (see 3.1), a warning above the list with **Turn Off Little Zen…**.
+  - If Zen's default route overrides the space (see 3.1), a warning above the list with **Use the Space I Pick…**.
   - The key field is a recorder: click it and press a key; Esc cancels, ⌫ removes the custom key. Without a custom key it shows the automatic key in gray. If another target showed that key in the picker, it loses it, and a note under the list says so for a few seconds.
   - **+** adds apps through a selection dialog (`extraApps`; they appear even without an https registration), **−** removes such an app. Added apps no target stands for (uninstalled, or a browser listed by its profiles) appear below the list with a Remove button.
   - A right-click on a target offers Rename (focuses its name), Make Default Target / Remove as Default Target, Hide in Picker / Show in Picker and, for added apps, Remove App.
@@ -333,14 +368,16 @@ Terms: see [GLOSSARY.md](GLOSSARY.md). The logic lives in a few deep modules in 
 
 | Module (BrowserdoorCore) | Owns | Seam / adapter |
 |---|---|---|
-| `TargetCatalog` | Config file (incl. unreadable), Zen profile path, discovery, picker entries (derived from the rows: order, hiding, names, keys), edits (sort, rename, key, hide, default, extra apps, Zen profile, rules: set, edit, retarget, remove; the state changes only through these), effective keys, Little Zen (`littleZen`, `turnOffLittleZen`), the target the rules open links in (`directTarget`), saving. `Config` is only the file format with loading (reading the `domainRules` of macOS 0.9.0–0.10.2 as rules), saving (with the copy as `domainRules`), merging on save and order | `BrowserEnvironment`: `SystemEnvironment` · `FakeEnvironment` |
+| `TargetCatalog` | Config file (incl. unreadable), Zen profile path, discovery, picker entries (derived from the rows: order, hiding, names, keys), edits (sort, rename, key, hide, default, extra apps, Zen profile, rules: set, edit, retarget, remove, and `addRule` for one made in the picker; the state changes only through these), effective keys, Zen's default route (`zenOverride`, `removeZenOverride`), the target the rules open links in (`directTarget`), saving. `Config` is only the file format with loading (reading the `domainRules` of macOS 0.9.0–0.10.2 as rules), saving (with the copy as `domainRules`), merging on save and order | `BrowserEnvironment`: `SystemEnvironment` · `FakeEnvironment` |
 | `BrowserDataEnvironment` | Discovery's reads of browser data: the last copy for a file macOS refuses or is still asking about, which browsers were refused (`CatalogState.browsersWithoutAccess`), the data folders (`Discovery.dataFolders`), see 3.7 | `BrowserDataStore`: `BrowserDataCache` · `FakeBrowserDataStore` |
-| `ZenRouting` | Whether Zen sends links from other apps to Little Zen, and its routing file with that turned off (see 3.1). `MozLz4.compress` writes it | in-process |
+| `ZenRouting` | Whether Zen's default route for links from other apps overrides the space, and its routing file set so that it doesn't (see 3.1). `MozLz4.compress` writes it | in-process |
 | `DomainRules` | What a typed host or a rule's `host` stands for, and which host a link goes to (see 4.1) | in-process |
-| `Rules` | Which rule a link from an opener follows (`[Config.Rule].target(for:from:)`), whether a rule can fit at all, whether two rules are for the same app and host. `Opener`: the App IDs that stand for the app a link came from, and its name (see 4.1) | in-process |
+| `SafeLinks` | The link inside a Microsoft Safe Link (see 4.3) | in-process |
+| `PrivateWindow` | Which browsers open a private window from the command line, and with which arguments (see 4.4) | in-process |
+| `Rules` | Which rule a link from an opener follows (`[Config.Rule].target(for:from:)`), the host the picker can make a rule for (`hostForNewRule`), whether a rule can fit at all, whether two rules are for the same app and host. `Opener`: the App IDs that stand for the app a link came from, and its name (see 4.1) | in-process |
 | `DirectOpen` | Links the rules send to one target, with each link's opener, held 0.3 s for links that follow: join, decide again, expire, flush on quit (see 4.1) | in-process |
 | `Discovery` | Finding targets (allowlist, path filter, Zen version check, Chromium and Firefox profiles, extra apps) | `BrowserEnvironment` |
-| `PickerSession` | Links, entries, selection, default row, profile badges, notice about an unreadable config, the hover rule; input → effects (close/open/copy/open settings). `PickerPlacement`: position at the mouse, kept within the visible screen. `LinkDisplay`: how the header names a link. `ProfileBadge`: which targets get a lettered circle, and its color | in-process |
+| `PickerSession` | Links, entries, selection, default row, profile badges, notice about an unreadable config, the hover rule, "Always open …"; input → effects (close/open/add a rule/copy/open settings). `PickerPlacement`: position at the mouse, kept within the visible screen. `LinkDisplay`: how the header names a link. `ProfileBadge`: which targets get a lettered circle, and its color | in-process |
 | `LinkOpener` | Incoming items → allowed links; link + target → run the family's commands, then activate if the family requires it | `LaunchPort`: `SystemLaunchPort` · `RecordingPort` |
 | `Startup` | Sequence of every launch: legacy (`Legacy`, ordered by version), registration, installation, cleanup after updates, onboarding or reclaiming the default browser; release build vs. dev build (`BundleIdentity`) | `StartupPort`: `SystemStartupPort` · Fake; `LegacyLoginItem`: `SMAppServiceLoginItem` · Fake |
 | `Installation` | Homebrew facts, stable link, LaunchAgent, upgrade script, detecting an upgraded bundle | real file system (temp home in tests) |
@@ -353,7 +390,7 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 
 ### 9.1 Windows
 
-`windows/core` has the same modules under the same names (Rust spelling): `catalog` (`TargetCatalog`, `CatalogState`), `discovery` behind `BrowserEnvironment`, `families` (Chromium, Firefox and Zen parsers and data locations), `picker` (`PickerSession`, keys), `opener` (`LinkOpener` behind `LaunchPort`), `link_display`, `badge`, `placement`, `update` (`UpdatePreferences`, versions), `url_policy`, `target_id`, `config`, `domain_rules`, `rules` (`Opener`, `app_id`), `direct_open`, `zen_routing` (`LittleZen`; `Discovery::little_zen` checks it), `listing`. `windows/app` provides the adapters (`system::WinEnv`, `system::WinLaunch`, `system::opener_exe` and `system::opener`) and the shell: `ipc` (resident instance), `registry`, `picker` and `settings` (windows and commands), `tray`, `updates`, `icons` (the `.exe` icon as PNG), `views` (what the pages get, mirrored in `windows/ui/src/lib/api.ts`).
+`windows/core` has the same modules under the same names (Rust spelling): `catalog` (`TargetCatalog`, `CatalogState`), `discovery` behind `BrowserEnvironment`, `families` (Chromium, Firefox and Zen parsers and data locations), `picker` (`PickerSession`, keys), `opener` (`LinkOpener` behind `LaunchPort`), `link_display`, `badge`, `placement`, `update` (`UpdatePreferences`, versions), `url_policy`, `target_id`, `config`, `domain_rules`, `rules` (`Opener`, `app_id`), `direct_open`, `safe_links`, `private_window`, `zen_routing` (`ZenOverride`; `Discovery::zen_override` checks it), `listing`. `windows/app` provides the adapters (`system::WinEnv`, `system::WinLaunch`, `system::opener_exe` and `system::opener`) and the shell: `ipc` (resident instance), `registry`, `picker` and `settings` (windows and commands), `tray`, `updates`, `icons` (the `.exe` icon as PNG), `views` (what the pages get, mirrored in `windows/ui/src/lib/api.ts`).
 
 ## 10. Build and distribution
 
@@ -442,4 +479,4 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 
 The core (`BrowserdoorCore`) is tested through its modules' interfaces with Swift Testing, against fakes for the seams in 9 and fixtures for the file formats (`Tests/BrowserdoorCoreTests`). The release scripts have their own tests (`mise run test-scripts`). The UI is tested by hand; `mise run targets` shows what discovery finds on the real Mac and the command each target would run.
 
-The Windows domain (`windows/core`) is tested the same way with `cargo test`, against a fake Windows (`BrowserEnvironment`) and the fixtures. `fixtures/` is shared by both test suites: `fixtures/zen/zen-sessions.jsonlz4` was written by a real Zen, and both parsers must read the spaces in `fixtures/zen/spaces.json` from it. In `fixtures/zen/routing.json` both apps must tell Little Zen from Zen's version and routing file alike, and turn it off to the same file content (see 3.1). In `fixtures/domain-rules/cases.json` both apps must normalize the same hosts and match the same links (see 4.1); input their URL parsers read differently (backslashes, more than two slashes after the scheme, percent-encoded hosts, invalid `xn--` labels, leading or trailing hyphens and underscores, tabs and newlines, ports above 65535) stays out. In `fixtures/rules/cases.json` both apps must read `domainRules` as the same rules, write the same copy of rules as `domainRules` (see 5) and pick the same rule for a link and its opener (see 4.1). The **Zen contract test** (`contract/zen_contract.py`, `uv run`) drives a real Zen on a throwaway profile through Marionette: it creates two spaces, checks the session file's `spaces[]` fields and Zen's default route for external links (`little-window` from 1.25, see 3.1), sets that route to `most-recent-space` with Zen closed (literals-only LZ4, the file's other content kept), then checks that Zen read it, a cold start with `--space <uuid>`, and hand-overs to the running Zen by UUID and by name; CI then reads the session file Zen wrote with Browserdoor's parser. On Windows, `browserdoor.exe --list-targets` shows what discovery finds and the command each target would run.
+The Windows domain (`windows/core`) is tested the same way with `cargo test`, against a fake Windows (`BrowserEnvironment`) and the fixtures. `fixtures/` is shared by both test suites: `fixtures/zen/zen-sessions.jsonlz4` was written by a real Zen, and both parsers must read the spaces in `fixtures/zen/spaces.json` from it. In `fixtures/zen/routing.json` both apps must tell from Zen's version and routing file alike whether its default route overrides the space, and set it to the same file content (see 3.1). In `fixtures/safe-links/cases.json` both apps must read the same link out of a Safe Link (see 4.3). In `fixtures/domain-rules/cases.json` both apps must normalize the same hosts and match the same links (see 4.1); input their URL parsers read differently (backslashes, more than two slashes after the scheme, percent-encoded hosts, invalid `xn--` labels, leading or trailing hyphens and underscores, tabs and newlines, ports above 65535) stays out. In `fixtures/rules/cases.json` both apps must read `domainRules` as the same rules, write the same copy of rules as `domainRules` (see 5) and pick the same rule for a link and its opener (see 4.1). The **Zen contract test** (`contract/zen_contract.py`, `uv run`) drives a real Zen on a throwaway profile through Marionette: it creates two spaces, checks the session file's `spaces[]` fields and Zen's default route for external links (`little-window` from 1.25, see 3.1), sets that route to `most-recent-space` with Zen closed (literals-only LZ4, the file's other content kept), then checks that Zen read it, a cold start with `--space <uuid>`, hand-overs to the running Zen by UUID and by name, and that a default route to a space and a matching route both override `--space`; CI then reads the session file Zen wrote with Browserdoor's parser. On Windows, `browserdoor.exe --list-targets` shows what discovery finds and the command each target would run.

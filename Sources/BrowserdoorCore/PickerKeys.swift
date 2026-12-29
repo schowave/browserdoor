@@ -16,17 +16,21 @@ public struct KeyModifiers: OptionSet, Sendable {
 enum PickerKeyAction: Equatable, Sendable {
     case cancel
     case confirm
+    case confirmPrivately
     case moveUp
     case moveDown
     case moveFirst
     case moveLast
     case copy
     case settings
+    case toggleAlways
     case pick(Int)
+    case pickPrivately(Int)
     case ignore
 }
 
-/// Maps a key press in the picker to what it should do.
+/// Maps a key press in the picker to what it should do. ⌥ with a key that opens a target opens it
+/// in a private window (SPEC 4.4).
 enum PickerKeys {
     static let escape: UInt16 = 53
     static let returnKey: UInt16 = 36
@@ -45,7 +49,7 @@ enum PickerKeys {
     ) -> PickerKeyAction {
         switch keyCode {
         case escape: return .cancel
-        case returnKey, enter: return .confirm
+        case returnKey, enter: return modifiers.contains(.option) ? .confirmPrivately : .confirm
         case upArrow: return .moveUp
         case downArrow: return .moveDown
         case home: return .moveFirst
@@ -68,9 +72,12 @@ enum PickerKeys {
         if relevant == .command, key == "," {
             return .settings
         }
-        guard relevant.isDisjoint(with: [.command, .control, .option]) else { return .ignore }
+        if relevant == .command, key == "d" {
+            return .toggleAlways
+        }
+        guard relevant.isDisjoint(with: [.command, .control]) else { return .ignore }
         if let index = hotkeys.firstIndex(where: { $0 == key }) {
-            return .pick(index)
+            return relevant.contains(.option) ? .pickPrivately(index) : .pick(index)
         }
         return .ignore
     }

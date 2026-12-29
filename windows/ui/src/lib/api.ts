@@ -37,13 +37,20 @@ export interface PickerView {
   selection: number;
   defaultRow: number | null;
   copied: boolean;
+  /** The host "Always open … here" makes a rule for; null hides it. */
+  alwaysHost: string | null;
+  always: boolean;
+  /** The target last picked with Alt whose browser has no private window Browserdoor can open. */
+  withoutPrivateWindow: string | null;
+  /** Some target can open a private window. */
+  canOpenPrivately: boolean;
   configUnreadable: boolean;
   /** The apps the links came from, by name; null if unknown. */
   from: string | null;
   /** Each of those apps with its program path, for the tooltip. */
   fromTitle: string | null;
-  /** Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1). */
-  littleZen: boolean;
+  /** Zen's default route for links from other apps overrides the space (SPEC 3.1). */
+  zenOverride: boolean;
   accent: string;
 }
 
@@ -107,16 +114,17 @@ export interface SettingsView {
   zenProfilePath: string | null;
   configPath: string;
   configUnreadable: boolean;
-  /** Zen sends links from other apps to Little Zen, ignoring the space (SPEC 3.1). */
-  littleZen: boolean;
+  /** Zen's default route for links from other apps overrides the space (SPEC 3.1). */
+  zenOverride: boolean;
   accent: string;
 }
 
 export type PickerInput =
   | { type: "key"; key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
-  | { type: "click"; row: number }
+  | { type: "click"; row: number; alt: boolean }
   | { type: "hover"; row: number; x: number; y: number }
   | { type: "copyButton" }
+  | { type: "alwaysButton" }
   | { type: "settingsButton" };
 
 export const picker = {
@@ -162,7 +170,7 @@ export const settings = {
   pickRuleApp: () => invoke<PickedApp>("settings_pick_rule_app"),
   setZenProfile: (path: string | null) => invoke<SettingsView>("settings_set_zen_profile", { path }),
   /** Asks, then sets Zen's default route for external links to the most recent space (SPEC 3.1). */
-  turnOffLittleZen: () => invoke<SettingsView>("settings_turn_off_little_zen"),
+  removeZenOverride: () => invoke<SettingsView>("settings_remove_zen_override"),
   pickZenProfile: () => invoke<SettingsView>("settings_pick_zen_profile"),
   revealConfig: () => invoke<void>("settings_reveal_config"),
   makeDefault: () => invoke<void>("settings_make_default"),

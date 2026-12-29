@@ -163,10 +163,14 @@ struct FirefoxProfileKind: TargetKind {
     var app: URL
     var profile: URL
 
+    var profileArguments: [String] {
+        ["--profile", profile.path]
+    }
+
     func launchCommands(for urls: [URL], appIsRunning _: Bool) -> [LaunchCommand] {
         [.run(
             executable: URL(fileURLWithPath: "/usr/bin/open"),
-            arguments: ["-na", app.path, "--args", "--profile", profile.path] + urls.map(\.absoluteString)
+            arguments: ["-na", app.path, "--args"] + profileArguments + urls.map(\.absoluteString)
         )]
     }
 }

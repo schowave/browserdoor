@@ -3,10 +3,11 @@
 use browserdoor_core::badge::{self, ProfileBadge};
 use browserdoor_core::link_display::LinkDisplay;
 use browserdoor_core::target::Rgb;
-use browserdoor_core::{CatalogState, Opener, PickerSession, Target, TargetKind, paths};
+use browserdoor_core::{CatalogState, Opener, PickerSession, Target, TargetKind, paths, safe_links};
 use serde::Serialize;
 
 use crate::app::AppState;
+use crate::i18n::tv;
 use crate::{prefs, registry, system, updates};
 
 #[derive(Serialize)]
@@ -65,8 +66,15 @@ pub struct PickerView {
     selection: usize,
     default_row: Option<usize>,
     copied: bool,
+    /// The host "Always open … here" makes a rule for; None hides it.
+    always_host: Option<String>,
+    always: bool,
+    /// The target last picked with Alt whose browser has no private window Browserdoor can open.
+    without_private_window: Option<String>,
+    /// Some target can open a private window, so the hint about Alt makes sense.
+    can_open_privately: bool,
     config_unreadable: bool,
-    little_zen: bool,
+    zen_override: bool,
     /// The apps the links came from, by name ("from …"); None if unknown.
     from: Option<String>,
     /// Each of those apps with its App IDs, for the tooltip.
@@ -85,8 +93,15 @@ pub fn picker(state: &AppState, session: &PickerSession, openers: &[Opener]) -> 
             .links
             .iter()
             .map(|l| {
-                let d = LinkDisplay::new(l, &home);
-                LinkView { line: format!("{}{}", d.primary, d.secondary), primary: d.primary, secondary: d.secondary }
+                // A Safe Link shows where it leads (SPEC 4.3); the tooltip says that it opens as it came.
+                let d = LinkDisplay::new(&safe_links::destination(l), &home);
+                let line = format!("{}{}", d.primary, d.secondary);
+                let line = if safe_links::is_wrapped(l) {
+                    tv("{v} (opens through Microsoft Safe Links)", &line)
+                } else {
+                    line
+                };
+                LinkView { line, primary: d.primary, secondary: d.secondary }
             })
             .collect(),
         entries: session
@@ -102,8 +117,12 @@ pub fn picker(state: &AppState, session: &PickerSession, openers: &[Opener]) -> 
         selection: session.selection,
         default_row: session.default_row,
         copied: session.copied,
+        always_host: session.always_host.clone().filter(|_| !session.entries.is_empty()),
+        always: session.always,
+        without_private_window: session.without_private_window.clone(),
+        can_open_privately: session.entries.iter().any(|e| e.target.opens_privately()),
         config_unreadable: session.config_is_unreadable,
-        little_zen: session.little_zen,
+        zen_override: session.zen_override,
         from: (!openers.is_empty()).then(|| openers.iter().map(|o| o.name.as_str()).collect::<Vec<_>>().join(", ")),
         from_title: (!openers.is_empty()).then(|| {
             openers.iter().map(|o| format!("{} ({})", o.name, o.app_ids.join(", "))).collect::<Vec<_>>().join("\n")
@@ -180,8 +199,8 @@ pub struct SettingsView {
     zen_profile_path: Option<String>,
     config_path: String,
     config_unreadable: bool,
-    /// Zen sends links from other apps to Little Zen (SPEC 3.1); the Targets tab offers to fix it.
-    little_zen: bool,
+    /// Zen's default route for links from other apps overrides the space (SPEC 3.1); the Targets tab offers to fix it.
+    zen_override: bool,
     accent: String,
 }
 
@@ -237,7 +256,7 @@ pub fn settings(state: &AppState, catalog: &CatalogState, autostart_error: Optio
         zen_profile_path: catalog.zen_profile_path.clone(),
         config_path: prefs::config_path().display().to_string(),
         config_unreadable: catalog.config_is_unreadable,
-        little_zen: catalog.little_zen.is_some(),
+        zen_override: catalog.zen_override.is_some(),
         accent: registry::accent_color(),
     }
 }

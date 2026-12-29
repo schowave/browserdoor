@@ -62,11 +62,15 @@ struct ZenSpaceKind: TargetKind {
     var profile: URL?
     var version: String
 
+    var profileArguments: [String] {
+        profile.map { ["--profile", $0.path] } ?? []
+    }
+
     /// A running Zen gets the command via its remote service (direct exec returns at once); a
     /// cold start goes through LaunchServices so Zen isn't a child of Browserdoor.
     func launchCommands(for urls: [URL], appIsRunning: Bool) -> [LaunchCommand] {
         let strings = urls.map(\.absoluteString)
-        let base = (profile.map { ["--profile", $0.path] } ?? []) + ["--space", space.uuid]
+        let base = profileArguments + ["--space", space.uuid]
         guard appIsRunning else {
             // Zen stores the space for startup; extra URLs open in the same window.
             return [.run(executable: URL(fileURLWithPath: "/usr/bin/open"), arguments: ["-a", app.path, "--args"] + base + strings)]

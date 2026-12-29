@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use browserdoor_core::config::Rule;
 
 use browserdoor_core::{
-    BrowserEnvironment, CatalogState, Config, DirectOpen, ExeInfo, LittleZen, Opener, PickerSession, RegisteredApp,
-    RuleRow, TargetCatalog, TargetKind, direct_open::Decision, mozlz4, zen_routing,
+    BrowserEnvironment, CatalogState, Config, DirectOpen, ExeInfo, Opener, PickerSession, RegisteredApp, RuleRow,
+    TargetCatalog, TargetKind, ZenOverride, direct_open::Decision, mozlz4, zen_routing,
 };
 
 const LOCAL: &str = r"C:\Users\anna\AppData\Local";
@@ -199,7 +199,7 @@ fn edits_are_saved_and_survive_targets_that_are_missing_now() {
     assert_eq!(entries[0].hotkey, Some('2'));
     assert_eq!(entries[1].hotkey, Some('1'), "the first free number key");
     assert!(entries.iter().all(|e| e.target.id != "zen:{h}"));
-    let session = PickerSession::from_catalog(vec!["https://a.com/".into()], &state);
+    let session = PickerSession::from_catalog(vec!["https://a.com/".into()], &[], &state);
     assert_eq!(session.entries[session.selection].target.id, "chromium:Google Chrome:Profile 1");
     assert_eq!(session.badges.len(), 4, "two Chrome and two Firefox profiles");
 }
@@ -219,7 +219,7 @@ fn unreadable_config_falls_back_to_defaults_and_says_so() {
     ));
 }
 
-// Little Zen (SPEC 3.1)
+// Zen's default route (SPEC 3.1)
 
 const ROUTING_FILE: &str = r"C:\Users\anna\AppData\Roaming\zen\Profiles\z.Default (release)\zen-space-routing.jsonlz4";
 
@@ -229,22 +229,22 @@ fn zen_1_25_without_a_route_opens_links_in_little_zen() {
     let mut env = windows();
     env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
     let state = catalog_in(&env, &dir);
-    let little_zen = state.little_zen.clone().unwrap();
-    assert_eq!(little_zen.exe, ZEN_EXE);
-    assert_eq!(little_zen.routing_file.to_lowercase(), ROUTING_FILE.to_lowercase());
-    assert!(PickerSession::from_catalog(vec![], &state).little_zen);
+    let zen_override = state.zen_override.clone().unwrap();
+    assert_eq!(zen_override.exe, ZEN_EXE);
+    assert_eq!(zen_override.routing_file.to_lowercase(), ROUTING_FILE.to_lowercase());
+    assert!(PickerSession::from_catalog(vec![], &[], &state).zen_override);
 }
 
 #[test]
 fn zen_1_24_and_a_route_to_the_most_recent_space_are_fine() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(catalog_in(&windows(), &dir).little_zen.is_none());
+    assert!(catalog_in(&windows(), &dir).zen_override.is_none());
     let mut env = windows();
     env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
     env.file(ROUTING_FILE, mozlz4::compress(br#"{"routes":[],"defaultRouteExternal":"most-recent-space"}"#));
     let state = catalog_in(&env, &dir);
-    assert!(state.little_zen.is_none());
-    assert!(!PickerSession::from_catalog(vec![], &state).little_zen);
+    assert!(state.zen_override.is_none());
+    assert!(!PickerSession::from_catalog(vec![], &[], &state).zen_override);
 }
 
 #[test]
@@ -253,21 +253,21 @@ fn without_zen_spaces_there_is_nothing_to_say() {
     let mut env = windows();
     env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
     env.files.retain(|k, _| !k.ends_with("zen-sessions.jsonlz4"));
-    assert!(catalog_in(&env, &dir).little_zen.is_none());
+    assert!(catalog_in(&env, &dir).zen_override.is_none());
 }
 
 #[test]
-fn turning_little_zen_off_creates_the_file_keeps_what_is_in_it_and_leaves_bad_ones_alone() {
+fn setting_zens_default_route_creates_the_file_keeps_what_is_in_it_and_leaves_bad_ones_alone() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join(zen_routing::FILE_NAME);
-    let little_zen = LittleZen { exe: ZEN_EXE.into(), routing_file: file.display().to_string() };
+    let zen_override = ZenOverride { exe: ZEN_EXE.into(), routing_file: file.display().to_string() };
     let env = windows();
     let catalog = TargetCatalog { environment: &env, config_path: dir.path().join("config.json") };
     let read = || -> serde_json::Value {
         serde_json::from_slice(&mozlz4::decompress(&std::fs::read(&file).unwrap()).unwrap()).unwrap()
     };
 
-    catalog.turn_off_little_zen(&little_zen).unwrap();
+    catalog.remove_zen_override(&zen_override).unwrap();
     assert_eq!(read(), serde_json::json!({"defaultRouteExternal": "most-recent-space", "routes": []}));
 
     std::fs::write(
@@ -275,14 +275,14 @@ fn turning_little_zen_off_creates_the_file_keeps_what_is_in_it_and_leaves_bad_on
         mozlz4::compress(br#"{"routes":[{"reference":"x"}],"defaultRouteExternal":"little-window"}"#),
     )
     .unwrap();
-    catalog.turn_off_little_zen(&little_zen).unwrap();
+    catalog.remove_zen_override(&zen_override).unwrap();
     assert_eq!(
         read(),
         serde_json::json!({"defaultRouteExternal": "most-recent-space", "routes": [{"reference": "x"}]})
     );
 
     std::fs::write(&file, b"not mozLz4").unwrap();
-    assert!(catalog.turn_off_little_zen(&little_zen).is_err());
+    assert!(catalog.remove_zen_override(&zen_override).is_err());
     assert_eq!(std::fs::read(&file).unwrap(), b"not mozLz4");
 }
 
@@ -632,4 +632,41 @@ fn links_that_follow_keep_their_opener() {
         }
         Decision::Hold { .. } => panic!("a link from another app goes elsewhere"),
     }
+}
+
+#[test]
+fn a_route_to_one_space_overrides_the_choice_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = windows();
+    env.file(r"C:\Program Files\Zen Browser\application.ini", "[App]\nVersion=1.25.1b\n");
+    let route = mozlz4::compress(br#"{"routes":[],"defaultRouteExternal":"{b}"}"#);
+    env.file(ROUTING_FILE, route);
+    assert!(catalog_in(&env, &dir).zen_override.is_some());
+}
+
+// Always open here (SPEC 4.1)
+
+#[test]
+fn always_adds_a_rule_to_the_file_as_it_is_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = windows();
+    let path = dir.path().join("rule.json");
+    let catalog = TargetCatalog { environment: &env, config_path: path.clone() };
+    catalog.add_rule("a.example", "one").unwrap();
+    assert_eq!(Config::load(&path).unwrap().rules, Some(vec![rule(None, Some("a.example"), "one")]));
+
+    let edited = Config {
+        default_target: Some("d".into()),
+        rules: Some(vec![rule(None, Some("A.example"), "gone"), rule(Some("chat.exe"), None, "c")]),
+        ..Default::default()
+    };
+    edited.save(&path).unwrap();
+    catalog.add_rule("a.example", "two").unwrap();
+    let saved = Config::load(&path).unwrap();
+    assert_eq!(saved.rules, Some(vec![rule(None, Some("a.example"), "two"), rule(Some("chat.exe"), None, "c")]));
+    assert_eq!(saved.default_target.as_deref(), Some("d"));
+
+    std::fs::write(&path, "{").unwrap();
+    assert!(catalog.add_rule("a.example", "two").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{");
 }

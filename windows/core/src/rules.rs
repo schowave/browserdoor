@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::Rule;
-use crate::domain_rules;
+use crate::{domain_rules, safe_links};
 
 /// The app a link came from. On Windows the process that started the launch which brought the
 /// link (its parent), by `.exe` path: an app that opens a link starts the default browser, so
@@ -75,17 +75,32 @@ fn package_family(folder: &str) -> Option<String> {
 
 /// The target ID `rules` send `link` to when `opener` opened it, or None.
 pub fn target_for<'a>(rules: &'a [Rule], link: &str, opener: Option<&Opener>) -> Option<&'a str> {
-    let host = domain_rules::host_of(link);
+    rule_for(rules, link, opener).map(|rule| rule.target.as_str())
+}
+
+/// The host a new rule for `link` can name so that later links like it follow that rule
+/// ("Always open … here" in the picker, SPEC 4.1). None if the link has no host name, or if a rule
+/// for its opener fits, which would still win over one for the host alone.
+pub fn host_for_new_rule(rules: &[Rule], link: &str, opener: Option<&Opener>) -> Option<String> {
+    if rule_for(rules, link, opener).is_some_and(|rule| rule.app.is_some()) {
+        return None;
+    }
+    domain_rules::host_of(&safe_links::destination(link))
+}
+
+/// A Safe Link counts as the link wrapped in it (SPEC 4.3).
+fn rule_for<'a>(rules: &'a [Rule], link: &str, opener: Option<&Opener>) -> Option<&'a Rule> {
+    let host = domain_rules::host_of(&safe_links::destination(link));
     let apps: Vec<String> = opener.map(|o| o.app_ids.iter().map(|a| a.to_lowercase()).collect()).unwrap_or_default();
-    let mut best: Option<(u8, &str)> = None;
+    let mut best: Option<(u8, &Rule)> = None;
     for rule in rules {
         if let Some(rank) = rank(rule, host.as_deref(), &apps)
             && best.is_none_or(|(b, _)| rank > b)
         {
-            best = Some((rank, rule.target.as_str()));
+            best = Some((rank, rule));
         }
     }
-    best.map(|(_, target)| target)
+    best.map(|(_, rule)| rule)
 }
 
 /// How specifically `rule` fits a link to `host` from one of `apps` (lowercase App IDs):

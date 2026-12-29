@@ -45,16 +45,18 @@ pub fn t(key: &str) -> String {
         "Version {v}" => "Version {v}",
         "The clipboard holds no web link." => "In der Zwischenablage ist kein Weblink.",
         "Quit Zen First" => "Zuerst Zen beenden",
-        "Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Turn Off Little Zen…” again." => {
-            "Zen hält diese Einstellung, solange es läuft, und würde seine eigene zurückschreiben. Beende Zen und klicke dann noch einmal auf „Little Zen ausschalten…“."
+        "Zen keeps this setting while it runs and would write its own back. Quit Zen, then click “Use the Space I Pick…” again." => {
+            "Zen hält diese Einstellung, solange es läuft, und würde seine eigene zurückschreiben. Beende Zen und klicke dann noch einmal auf „Gewählten Space verwenden…“."
         }
-        "Turn Off Little Zen?" => "Little Zen ausschalten?",
-        "Zen opens links from other apps in Little Zen, a small window that ignores the space you pick in Browserdoor. Browserdoor sets Zen's “Default route for external links” to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing." => {
-            "Zen öffnet Links aus anderen Apps in Little Zen, einem kleinen Fenster, das den in Browserdoor gewählten Space ignoriert. Browserdoor stellt in Zen „Default route for external links“ auf „Most recent space“; deine Routen in Zen bleiben, wie sie sind. Zurückstellen kannst du das in Zen unter Library → Routing."
+        "Use the Space You Pick in Browserdoor?" => "Den in Browserdoor gewählten Space verwenden?",
+        "Zen opens links from other apps where its “Default route for external links” points: in Little Zen, a small window, or always in the same space. Either way it ignores the space you pick in Browserdoor. Browserdoor sets that route to “Most recent space”; your routes in Zen stay as they are. You can change it back in Zen under Library → Routing." => {
+            "Zen öffnet Links aus anderen Apps dort, wohin „Default route for external links“ zeigt: in Little Zen, einem kleinen Fenster, oder immer im selben Space. Beides ignoriert den in Browserdoor gewählten Space. Browserdoor stellt diese Route auf „Most recent space“; deine Routen in Zen bleiben, wie sie sind. Zurückstellen kannst du das in Zen unter Library → Routing."
         }
-        "Turn Off" => "Ausschalten",
+        "Change Setting" => "Einstellung ändern",
         "Cancel" => "Abbrechen",
         "Couldn't change Zen's setting: {e}" => "Zens Einstellung konnte nicht geändert werden: {e}",
+        "Couldn't save the rule for {v}." => "Die Regel für {v} konnte nicht gespeichert werden.",
+        "{v} (opens through Microsoft Safe Links)" => "{v} (öffnet über Microsoft Safe Links)",
         other => return other.to_string(),
     }
     .to_string()

@@ -115,6 +115,36 @@ struct LinkOpenerTests {
         ])
     }
 
+    @Test func privateWindowsGetTheFlagOfTheirBrowser() throws {
+        let open = "/usr/bin/open"
+        func calls(_ id: String, _ kind: some TargetKind, running: Bool = false) -> [RecordingPort.Call] {
+            let port = port()
+            port.running = running ? [kind.app.path] : []
+            LinkOpener(port: port).open([a, b], in: Target(id: id, name: "T", kind: kind), privately: true)
+            return port.calls
+        }
+        #expect(calls("chromium:com.google.Chrome:Profile 2", .chromium(app: chrome, profileDirectory: "Profile 2")) == [
+            .run(open, ["-na", chrome.path, "--args", "--profile-directory=Profile 2", "--incognito", a.absoluteString, b.absoluteString]),
+        ])
+        #expect(calls("app:com.microsoft.edgemac", .app(chrome)) == [
+            .run(open, ["-na", chrome.path, "--args", "--inprivate", a.absoluteString, b.absoluteString]),
+        ])
+        let firefox = URL(fileURLWithPath: "/Applications/Firefox.app")
+        #expect(calls("firefox:org.mozilla.firefox:Profiles/x", .firefox(app: firefox, profile: URL(fileURLWithPath: "/p/x"))) == [
+            .run(open, ["-na", firefox.path, "--args", "--profile", "/p/x", "--private-window", a.absoluteString]),
+            .run(open, ["-na", firefox.path, "--args", "--profile", "/p/x", "--private-window", b.absoluteString]),
+        ])
+        // Zen's private windows have no spaces.
+        #expect(try calls("zen:{u}", #require(zenSpace().kind as? ZenSpaceKind), running: true) == [
+            .run(open, ["-na", zenApp.path, "--args", "--private-window", a.absoluteString]),
+            .run(open, ["-na", zenApp.path, "--args", "--private-window", b.absoluteString]),
+            .activate(zenApp.path),
+        ])
+        // Nothing opens in a normal window instead.
+        #expect(calls("app:com.apple.Safari", .app(safari)).isEmpty)
+        #expect(calls("chromium:ai.perplexity.comet:Default", .chromium(app: chrome, profileDirectory: "Default")).isEmpty)
+    }
+
     @Test func plainBrowserGoesThroughLaunchServices() {
         let port = port()
         LinkOpener(port: port).open([a, b], in: Target(id: "s", name: "Safari", kind: .app(safari)))

@@ -102,7 +102,7 @@ fn run(server: ipc::Server, first: Launch) {
             settings::settings_remove_rule,
             settings::settings_pick_rule_app,
             settings::settings_set_zen_profile,
-            settings::settings_turn_off_little_zen,
+            settings::settings_remove_zen_override,
             settings::settings_pick_zen_profile,
             settings::settings_reveal_config,
             settings::settings_make_default,

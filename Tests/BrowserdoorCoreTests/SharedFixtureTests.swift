@@ -42,18 +42,18 @@ struct SharedFixtureTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func tellsLittleZenAsWindowsDoes() throws {
-        let cases = try #require(Self.routingCases()["littleZen"] as? [[String: Any]])
+    @Test func tellsWhetherZenOverridesTheSpaceAsWindowsDoes() throws {
+        let cases = try #require(Self.routingCases()["overrides"] as? [[String: Any]])
         #expect(!cases.isEmpty)
         for item in cases {
             let version = try #require(item["version"] as? String)
             let file = try Self.routingFile(item["file"] as Any)
-            #expect(ZenRouting.opensInLittleZen(version: version, routingFile: file) == item["littleZen"] as? Bool,
+            #expect(ZenRouting.overridesSpace(version: version, routingFile: file) == item["overrides"] as? Bool,
                     "\(version) \(item["file"] ?? "nil")")
         }
     }
 
-    @Test func turnsLittleZenOffAsWindowsDoes() throws {
+    @Test func setsZensDefaultRouteAsWindowsDoes() throws {
         let cases = try #require(Self.routingCases()["set"] as? [[String: Any]])
         #expect(!cases.isEmpty)
         for item in cases {
@@ -114,6 +114,30 @@ struct SharedFixtureTests {
                                      configIsUnreadable: false)
             let links = try item.links.map { try #require(URL(string: $0)) }
             #expect(state.directTarget(for: links)?.id == item.target, "\(item.rules) \(item.links)")
+        }
+    }
+}
+
+/// `fixtures/safe-links/cases.json`: where a Microsoft Safe Link leads.
+struct SafeLinkFixtureTests {
+    private struct Cases: Decodable {
+        struct Case: Decodable {
+            var link: String
+            var destination: String?
+        }
+
+        var cases: [Case]
+    }
+
+    @Test func readsSafeLinksAsWindowsDoes() throws {
+        let cases = try JSONDecoder().decode(
+            Cases.self, from: Data(contentsOf: SharedFixtureTests.root.appendingPathComponent("safe-links/cases.json"))
+        ).cases
+        #expect(!cases.isEmpty)
+        for item in cases {
+            let link = try #require(URL(string: item.link))
+            #expect(SafeLinks.isWrapped(link) == (item.destination != nil), "\(item.link)")
+            #expect(SafeLinks.destination(of: link).absoluteString == item.destination ?? item.link)
         }
     }
 }

@@ -1,0 +1,19 @@
+{
+  "about": "Microsoft Safe Links (SPEC 4.3), read by both apps' tests. destination: where the link leads, as the picker shows it and rules match it; null means it is no Safe Link Browserdoor can read, so the link stands for itself.",
+  "cases": [
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fa%2Fb%3Fq%3D1%26r%3D2%23top&data=05%7C02%7Cx&sdata=abc%3D&reserved=0", "destination": "https://github.com/a/b?q=1&r=2#top" },
+    { "link": "https://nam02.safelinks.protection.outlook.com/ap/w-59584e83/?url=http%3A%2F%2Fexample.com%3A8080%2Fx&data=1", "destination": "http://example.com:8080/x" },
+    { "link": "https://EUR01.SafeLinks.Protection.Outlook.com/?data=1&url=https%3A%2F%2Fexample.com%2Fa%2Bb%2520c", "destination": "https://example.com/a+b%20c" },
+    { "link": "https://safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2F", "destination": "https://example.com/" },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2F&url=https%3A%2F%2Fevil.example%2F", "destination": "https://example.com/" },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?data=1", "destination": null },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=", "destination": null },
+    { "link": "https://eur01.safelinks.protection.outlook.com/", "destination": null },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=javascript%3Aalert(1)", "destination": null },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=file%3A%2F%2F%2Fetc%2Fpasswd", "destination": null },
+    { "link": "https://eur01.safelinks.protection.outlook.com/?url=--flag", "destination": null },
+    { "link": "https://evilsafelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2F", "destination": null },
+    { "link": "https://safelinks.protection.outlook.com.evil.example/?url=https%3A%2F%2Fgithub.com%2F", "destination": null },
+    { "link": "https://example.com/?url=https%3A%2F%2Fgithub.com%2F", "destination": null }
+  ]
+}

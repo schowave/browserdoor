@@ -68,17 +68,14 @@ impl Target {
         let cmd = |exe: &str, args: Vec<String>| LaunchCommand { exe: exe.to_string(), args };
         match &self.kind {
             TargetKind::App { exe } => vec![cmd(exe, urls)],
-            TargetKind::ChromiumProfile { exe, profile_directory } => {
-                vec![cmd(exe, [vec![format!("--profile-directory={profile_directory}")], urls].concat())]
+            TargetKind::ChromiumProfile { exe, .. } => {
+                vec![cmd(exe, [self.kind.profile_arguments(), urls].concat())]
             }
-            TargetKind::FirefoxProfile { exe, profile } => {
-                vec![cmd(exe, [vec!["-profile".to_string(), profile.clone()], urls].concat())]
+            TargetKind::FirefoxProfile { exe, .. } => {
+                vec![cmd(exe, [self.kind.profile_arguments(), urls].concat())]
             }
-            TargetKind::ZenSpace { exe, uuid, profile, .. } => {
-                let mut base = vec![];
-                if let Some(p) = profile {
-                    base.extend(["--profile".to_string(), p.clone()]);
-                }
+            TargetKind::ZenSpace { exe, uuid, .. } => {
+                let mut base = self.kind.profile_arguments();
                 base.extend(["--space".to_string(), uuid.clone()]);
                 if app_is_running {
                     urls.into_iter().map(|u| cmd(exe, [base.clone(), vec![u]].concat())).collect()

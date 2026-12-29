@@ -8,8 +8,10 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::app::AppState;
+use crate::i18n::tv;
 use crate::views::{self, PickerView};
 use crate::{prefs, settings, system};
 
@@ -83,9 +85,10 @@ pub fn present(app: &AppHandle, links: Vec<String>, opener: Option<Opener>) {
         let Ok(mut guard) = state.picker.lock() else { return };
         let picker = &mut *guard;
         if picker.session.is_some() {
-            picker.add_openers([opener]);
             let Some(session) = picker.session.as_mut() else { return };
-            session.add(links);
+            session.add(links, opener.as_ref());
+            picker.add_openers([opener]);
+            let Some(session) = picker.session.as_ref() else { return };
             let view = views::picker(&state, session, &picker.openers);
             drop(guard);
             let _ = window.emit_to(LABEL, "picker-state", &view);
@@ -98,11 +101,11 @@ pub fn present(app: &AppHandle, links: Vec<String>, opener: Option<Opener>) {
             let env = system::WinEnv::new();
             TargetCatalog { environment: &env, config_path: prefs::config_path() }.load()
         });
-        let (links, catalog) = match decision {
+        let (links, openers, catalog) = match decision {
             Decision::Picker { links, openers, catalog } => {
                 picker.openers.clear();
-                picker.add_openers(openers);
-                (links, catalog)
+                picker.add_openers(openers.iter().cloned());
+                (links, openers, catalog)
             }
             Decision::Hold { number } => {
                 drop(guard);
@@ -110,7 +113,7 @@ pub fn present(app: &AppHandle, links: Vec<String>, opener: Option<Opener>) {
                 return;
             }
         };
-        let session = PickerSession::from_catalog(links, &catalog);
+        let session = PickerSession::from_catalog(links, &openers, &catalog);
         let view = views::picker(&state, &session, &picker.openers);
         let anchor = system::mouse_and_work_area();
         picker.anchor = Some(anchor);
@@ -158,10 +161,11 @@ fn open_held(held: Option<Held>) {
 /// if an opener is known (`from`), notices, rows and the Copy URL bar.
 fn estimated_height(session: &PickerSession, from: bool) -> f64 {
     let rows = if session.entries.is_empty() { 2.4 } else { session.entries.len() as f64 };
-    let notice = if session.config_is_unreadable { 34.0 } else { 0.0 } + if session.little_zen { 34.0 } else { 0.0 };
+    let notice = if session.config_is_unreadable { 34.0 } else { 0.0 } + if session.zen_override { 34.0 } else { 0.0 };
     // The "from" line: 12 px text, about 16 px high, pulled up 4 px under the header.
     let from = if from { 12.0 } else { 0.0 };
-    8.0 + 40.0 + from + notice + 6.0 + rows * 40.0 + 44.0
+    let always = if session.always_host.is_some() { 26.0 } else { 0.0 };
+    8.0 + 40.0 + from + notice + always + 6.0 + rows * 40.0 + 44.0
 }
 
 fn place(window: &tauri::WebviewWindow, anchor: ((i32, i32), placement::Rect, f64), logical_height: f64) {
@@ -171,6 +175,23 @@ fn place(window: &tauri::WebviewWindow, anchor: ((i32, i32), placement::Rect, f6
     let (x, y) = placement::origin(mouse, size, work, scale);
     let _ = window.set_size(PhysicalSize::new(size.0 as u32, size.1 as u32));
     let _ = window.set_position(PhysicalPosition::new(x, y));
+}
+
+/// "Always open … here": saves the rule. The links are already open, so a failure only needs
+/// saying. An open settings window takes the change over instead of writing its older copy.
+fn add_rule(app: &AppHandle, host: &str, target: &str) {
+    let env = system::WinEnv::new();
+    match (TargetCatalog { environment: &env, config_path: prefs::config_path() }).add_rule(host, target) {
+        Ok(()) => settings::config_changed(app),
+        Err(e) => {
+            system::log(&format!("adding a rule for {host} failed: {e}"));
+            app.dialog()
+                .message(tv("Couldn't save the rule for {v}.", host) + "\n\n" + &e.to_string())
+                .kind(MessageDialogKind::Error)
+                .title("Browserdoor")
+                .show(|_| {});
+        }
+    }
 }
 
 fn input(app: &AppHandle, input: PickerInput) -> Option<PickerView> {
@@ -195,6 +216,10 @@ fn input(app: &AppHandle, input: PickerInput) -> Option<PickerView> {
             PickerEffect::Open(links, target) => {
                 LinkOpener { port: &system::WinLaunch }.open(&links, &target);
             }
+            PickerEffect::OpenPrivately(links, target) => {
+                LinkOpener { port: &system::WinLaunch }.open_privately(&links, &target);
+            }
+            PickerEffect::AddRule { host, target } => add_rule(app, &host, &target.id),
             PickerEffect::Copy(text) => {
                 let _ = app.clipboard().write_text(text);
             }

@@ -215,3 +215,28 @@ struct TargetListingTests {
         #expect(chrome[4] == "/usr/bin/open -na '/Applications/Google Chrome.app' --args '--profile-directory=Profile 2' https://example.com")
     }
 }
+
+/// "Always open … here" in the picker (SPEC 4.1).
+struct AddRuleTests {
+    @Test func addsToTheFileAsItIsNow() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rule-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let catalog = TargetCatalog(environment: FakeEnvironment(), configURL: url)
+        try catalog.addRule(host: "a.example", target: "one")
+        #expect(try Config.load(from: url) == Config(rules: [Config.Rule(host: "a.example", target: "one")]))
+
+        let edited = Config(defaultTarget: "d", order: ["x"], rules: [
+            Config.Rule(host: "A.example", target: "gone"), Config.Rule(app: "com.chat", target: "c"),
+        ])
+        try edited.save(to: url)
+        try catalog.addRule(host: "a.example", target: "two")
+        let saved = try Config.load(from: url)
+        #expect(saved.rules == [Config.Rule(host: "a.example", target: "two"), Config.Rule(app: "com.chat", target: "c")])
+        #expect(saved.defaultTarget == "d")
+        #expect(saved.order == ["x"])
+
+        try Data("{".utf8).write(to: url)
+        #expect(throws: (any Error).self) { try catalog.addRule(host: "a.example", target: "two") }
+        #expect(try Data(contentsOf: url) == Data("{".utf8))
+    }
+}

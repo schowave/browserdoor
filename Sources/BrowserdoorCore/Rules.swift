@@ -6,14 +6,26 @@ import Foundation
 public extension [Config.Rule] {
     /// The target ID the rules send `link` to when `opener` opened it, or nil.
     func target(for link: URL, from opener: Opener?) -> String? {
-        let host = DomainRules.host(of: link)
+        rule(for: link, from: opener)?.target
+    }
+
+    /// The host a new rule for `link` can name so that later links like it follow that rule
+    /// ("Always open … here" in the picker, SPEC 4.1). Nil if the link has no host name, or if a
+    /// rule for its opener fits, which would still win over one for the host alone.
+    func hostForNewRule(for link: URL, from opener: Opener?) -> String? {
+        rule(for: link, from: opener)?.app == nil ? DomainRules.host(of: SafeLinks.destination(of: link)) : nil
+    }
+
+    /// A Safe Link counts as the link wrapped in it (SPEC 4.3).
+    private func rule(for link: URL, from opener: Opener?) -> Config.Rule? {
+        let host = DomainRules.host(of: SafeLinks.destination(of: link))
         let apps = Set((opener?.bundleIds ?? []).map { $0.lowercased() })
-        var best: (rank: Int, target: String)?
+        var best: (rank: Int, rule: Config.Rule)?
         for rule in self {
             guard let rank = rule.rank(host: host, apps: apps), rank > best?.rank ?? 0 else { continue }
-            best = (rank, rule.target)
+            best = (rank, rule)
         }
-        return best?.target
+        return best?.rule
     }
 }
 

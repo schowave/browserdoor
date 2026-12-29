@@ -20,6 +20,14 @@ public enum TargetID: Equatable, Hashable, Sendable {
         }
     }
 
+    /// The bundle ID of the target's app.
+    var bundleId: String {
+        switch self {
+        case .zen: ZenBrowser.bundleId
+        case let .chromium(bundleId, _), let .firefox(bundleId, _), let .app(bundleId): bundleId
+        }
+    }
+
     /// Nil for anything that isn't one of the four forms. The last field may contain `:`.
     public init?(_ string: String) {
         let parts = string.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)

@@ -10,13 +10,21 @@
 
   async function send(input: PickerInput) {
     const next = await picker.input(input);
-    if (next) view = next;
+    // A notice may have appeared, so the window takes the page's new height.
+    if (next) await show(next, false);
   }
 
-  async function show(next: PickerView | null) {
+  let height = 0;
+
+  /** `opened`: a new or changed picker, placed again even at the same height. */
+  async function show(next: PickerView | null, opened = true) {
     view = next;
     await tick();
-    if (root) picker.resize(Math.ceil(root.getBoundingClientRect().height));
+    // The page never gets taller than the window, its list scrolls instead: count what is cut off.
+    const cut = list ? list.scrollHeight - list.clientHeight : 0;
+    const needed = root ? Math.ceil(root.getBoundingClientRect().height + cut) : 0;
+    if (needed && (opened || needed !== height)) picker.resize(needed);
+    height = needed;
     list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }
 
@@ -25,6 +33,9 @@
     if (e.key === "Tab" || e.key.startsWith("Arrow") || e.key === "Enter" || e.key === "Home" || e.key === "End") {
       e.preventDefault();
     }
+    // Alt alone would open the window menu and Alt with a character beep; Alt+F4 still closes.
+    if (e.key === "Alt" || (e.altKey && !e.ctrlKey && e.key.length === 1)) e.preventDefault();
+    if (e.key === "Alt") return;
     if (e.repeat && e.key.length === 1) return;
     send({ type: "key", key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
   }
@@ -65,10 +76,10 @@
     {#if view.configUnreadable}
       <p class="notice">{t("The configuration file can't be read; defaults are in use.")}</p>
     {/if}
-    {#if view.littleZen}
-      <!-- Opens the settings on the Targets tab, which can turn Little Zen off (SPEC 3.1). -->
+    {#if view.zenOverride}
+      <!-- Opens the settings on the Targets tab, which can fix that (SPEC 3.1). -->
       <button class="notice link" onclick={() => send({ type: "settingsButton" })}>
-        {t("Zen opens links in Little Zen, not in the space you pick. Fix in Settings…")}
+        {t("Zen sends links elsewhere, not to the space you pick. Fix in Settings…")}
       </button>
     {/if}
 
@@ -88,7 +99,7 @@
             aria-label={entry.label}
             aria-keyshortcuts={entry.hotkey ?? undefined}
             class={{ selected: i === view.selection }}
-            onclick={() => send({ type: "click", row: i })}
+            onclick={(e) => send({ type: "click", row: i, alt: e.altKey })}
             onmousemove={(e) => send({ type: "hover", row: i, x: e.screenX, y: e.screenY })}
           >
             <TargetIcon icon={entry.icon} />
@@ -100,11 +111,31 @@
       </ul>
     {/if}
 
+    {#if view.alwaysHost}
+      <label class="always" title={t("Makes a rule (Ctrl+D); you can change or remove it in the settings under Rules.")}>
+        <input
+          type="checkbox"
+          tabindex="-1"
+          checked={view.always}
+          onclick={(e) => {
+            e.preventDefault();
+            send({ type: "alwaysButton" });
+          }}
+        />
+        <span>{t("Always open {host} in the target I pick", { host: view.alwaysHost })}</span>
+      </label>
+    {/if}
+    {#if view.withoutPrivateWindow}
+      <p class="notice below">
+        {t("Browserdoor can't open a private window in {name}.", { name: view.withoutPrivateWindow })}
+      </p>
+    {/if}
+
     <footer>
       <button class="subtle" onclick={() => send({ type: "copyButton" })}>
         {view.copied ? `✓ ${t("Copied")}` : t("Copy URL")}
       </button>
-      <span class="hint">Ctrl+C</span>
+      <span class="hint">Ctrl+C{view.canOpenPrivately ? ` · ${t("Alt: private window")}` : ""}</span>
     </footer>
   </main>
 {/if}
@@ -159,6 +190,31 @@
     border-radius: 4px;
     background: rgb(252 225 0 / 0.18);
     font-size: 12px;
+  }
+
+  .notice.below {
+    margin: 6px 10px 0;
+  }
+
+  .always {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+
+  .always input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .always span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   button.notice {

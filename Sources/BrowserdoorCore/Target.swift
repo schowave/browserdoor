@@ -39,11 +39,17 @@ protocol TargetKind: Equatable, Sendable {
     /// Commands that open `urls` (already filtered by `URLPolicy`, never empty).
     /// - Parameter appIsRunning: whether `app` runs right now.
     func launchCommands(for urls: [URL], appIsRunning: Bool) -> [LaunchCommand]
+    /// Arguments that name the browser profile, before any others.
+    var profileArguments: [String] { get }
     /// The app has to be brought forward after a command to the running app.
     var activatesAfterRemoteCommand: Bool { get }
 }
 
 extension TargetKind {
+    var profileArguments: [String] {
+        []
+    }
+
     var activatesAfterRemoteCommand: Bool {
         false
     }
