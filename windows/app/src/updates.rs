@@ -1,6 +1,6 @@
-//! Update check of the Scoop build (SPEC 7, Windows): once a day while enabled, and when asked.
-//! The newest version is the one in the Scoop manifest; "Update" quits Browserdoor, runs
-//! `scoop update browserdoor` in a terminal window and starts it again.
+//! Update check (SPEC 7.3): once a day while enabled, and when asked. The newest version is the one
+//! in the Scoop manifest. With Scoop, "Update" quits Browserdoor, runs `scoop update browserdoor`
+//! in a terminal window and starts it again; with the installer it opens the release page.
 
 use std::os::windows::process::CommandExt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -101,13 +101,21 @@ fn set_status(app: &AppHandle, status: Status) {
 fn announce(app: &AppHandle, latest: AppVersion) {
     let h = app.clone();
     let version = latest.to_string();
-    app.dialog()
-        .message(tv(
+    let (message, button) = if system::is_scoop_install() {
+        (
             "Browserdoor {v} is available. Scoop installs it in a terminal window; Browserdoor restarts afterwards.",
-            &version,
-        ))
+            "Update",
+        )
+    } else {
+        (
+            "Browserdoor {v} is available. The download page has the new installer: run it, and your settings stay.",
+            "Open Download Page",
+        )
+    };
+    app.dialog()
+        .message(tv(message, &version))
         .title(t("Updates"))
-        .buttons(MessageDialogButtons::OkCancelCustom(t("Update"), t("Later")))
+        .buttons(MessageDialogButtons::OkCancelCustom(t(button), t("Later")))
         .show(move |update| {
             if update {
                 run_update(&h);

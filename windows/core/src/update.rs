@@ -1,4 +1,4 @@
-//! Update policy for the Scoop build: when to check, what to announce (SPEC 7, Windows).
+//! Update policy: when to check, what to announce (SPEC 7, Windows).
 //!
 //! The newest version comes from the Scoop manifest in the bucket: what `scoop update` would
 //! install, without GitHub's API rate limit.
@@ -50,7 +50,7 @@ impl Ord for AppVersion {
     }
 }
 
-/// Where the Scoop build learns about new versions.
+/// Where the app learns about new versions.
 pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/schowave/scoop-bucket/main/browserdoor.json";
 pub const REPOSITORY: &str = "https://github.com/schowave/browserdoor";
 

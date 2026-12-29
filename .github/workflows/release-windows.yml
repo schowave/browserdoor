@@ -2,7 +2,8 @@ name: Release (Windows)
 
 # Runs for a pushed tag like windows-v0.1.0 (`mise run release-windows windows-v0.1.0`).
 # → check and build the Windows app for x64 and arm64 on Windows runners, smoke-test each build,
-#   create the GitHub release windows-v<version> with both zips, and publish the Scoop manifest to
+#   create the GitHub release windows-v<version> with both zips and installers, render the winget
+#   manifests (artifact `winget-manifests`, submitted to microsoft/winget-pkgs by hand), and publish the Scoop manifest to
 #   schowave/scoop-bucket (browserdoor.json), which is what `scoop update` and the app's own update
 #   check read. The release is never marked "latest": the macOS app's update checks follow
 #   releases/latest, and that stays the newest macOS release (ADR 0001).
@@ -69,10 +70,16 @@ jobs:
           (cd "$dir" && powershell -NoProfile -Command "Compress-Archive -Path browserdoor.exe,LICENSE -DestinationPath '$zip' -Force")
           mv "$dir/$zip" .
           sha256sum "$zip" | tee "$zip.sha256"
+      - name: Installer
+        run: |
+          .mise/tasks/windows-installer windows/target/release/browserdoor.exe "$VERSION" ${{ matrix.arch }} .
+          setup="browserdoor-$VERSION-windows-${{ matrix.arch }}-setup.exe"
+          .mise/tasks/windows-installer-smoke "$setup"
+          sha256sum "$setup" | tee "$setup.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-${{ matrix.arch }}
-          path: browserdoor-*.zip*
+          path: browserdoor-*-windows-*
 
   release:
     needs: build
@@ -99,14 +106,50 @@ jobs:
           ' windows/CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Browserdoor for Windows $version." > notes.md
           # shellcheck disable=SC2016 # backticks are Markdown here
-          printf '\nInstall with [Scoop](https://scoop.sh): `scoop bucket add schowave https://github.com/schowave/scoop-bucket` and `scoop install schowave/browserdoor`.\n' >> notes.md
+          printf '\nInstall with [Scoop](https://scoop.sh): `scoop bucket add schowave https://github.com/schowave/scoop-bucket` and `scoop install schowave/browserdoor`. Or download and run the installer below: `-x64-setup.exe`, or `-arm64-setup.exe` for Windows on Arm.\n' >> notes.md
           cat notes.md
       - name: Create the release (never "latest")
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --latest=false --title "Browserdoor for Windows ${TAG#windows-v}" --notes-file notes.md
           fi
-          gh release upload "$TAG" dist/*.zip dist/*.sha256 --clobber
+          gh release upload "$TAG" dist/*.zip dist/*.exe dist/*.sha256 --clobber
+
+  winget:
+    # Only renders and validates the manifests; the pull request to microsoft/winget-pkgs is made by hand.
+    needs: release
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Render the manifests from the released installers
+        run: |
+          version="${TAG#windows-v}"
+          mkdir dl
+          gh release download "$TAG" --pattern '*-setup.exe' --dir dl
+          x64=$(sha256sum "dl/browserdoor-$version-windows-x64-setup.exe" | cut -d' ' -f1)
+          arm64=$(sha256sum "dl/browserdoor-$version-windows-arm64-setup.exe" | cut -d' ' -f1)
+          date=$(gh release view "$TAG" --json publishedAt --jq '.publishedAt[0:10]')
+          .mise/tasks/render-winget "$version" "$x64" "$arm64" "$date" winget
+          cat winget/*.yaml
+      - name: Validate
+        run: |
+          if command -v winget >/dev/null; then
+            winget validate --manifest winget --disable-interactivity
+          else
+            echo "::warning::winget is not on this runner; the manifests are not validated"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: winget-manifests
+          path: winget
 
   bucket:
     needs: release

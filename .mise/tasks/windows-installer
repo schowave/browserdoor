@@ -1,0 +1,13 @@
+#!/bin/sh
+#MISE description="Build the Windows installer with Inno Setup (Git Bash): windows-installer <browserdoor.exe> <version> <x64|arm64> <out dir>"
+set -eu
+[ $# -eq 4 ] || { echo "usage: windows-installer <browserdoor.exe> <version> <x64|arm64> <out dir>" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd)
+exe=$(cygpath -aw "$1")
+mkdir -p "$4"
+out=$(cygpath -aw "$4")
+iscc="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Inno Setup 6/ISCC.exe"
+[ -x "$iscc" ] || { echo "Inno Setup 6 is not installed (https://jrsoftware.org/isinfo.php)" >&2; exit 1; }
+# Git Bash would turn /D… into a path.
+MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DVersion=$2" "/DArch=$3" "/DExe=$exe" "/O$out" \
+  "/Fbrowserdoor-$2-windows-$3-setup" "$(cygpath -aw "$root/packaging/windows/browserdoor.iss")"

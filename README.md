@@ -38,7 +38,6 @@ What it does:
 - macOS 14 (Sonoma) or later, or Windows 11 (x64 or Arm)
 - No Xcode on macOS 15 or later (Apple Silicon and Intel): Homebrew installs a prebuilt bottle. On macOS 14 it builds from source and needs Xcode 16.
 - For spaces: [Zen](https://zen-browser.app) 1.24 or later. Older versions show up as a single entry.
-- Windows: [Scoop](https://scoop.sh) to install and update it.
 
 ## Installation
 
@@ -60,6 +59,8 @@ scoop bucket add schowave https://github.com/schowave/scoop-bucket
 scoop install schowave/browserdoor
 browserdoor
 ```
+
+**Without Scoop:** releases after 0.3.1 come with an installer on the [releases page](https://github.com/schowave/browserdoor/releases) (`browserdoor-…-windows-x64-setup.exe`, or `arm64` for Windows on Arm). It needs no admin rights. It isn't signed, so Windows SmartScreen may warn: choose *More info → Run anyway*. Use either Scoop or the installer, not both.
 
 The first start registers Browserdoor as a browser, turns on autostart and offers to open the Windows settings, where you choose Browserdoor as the default web browser (Windows lets only you make that choice). Browserdoor then lives in the notification area; its menu has the settings, and a dot on the icon means it isn't the default browser. The Windows app has its own [changelog](windows/CHANGELOG.md) and version numbers.
 
@@ -215,7 +216,7 @@ brew upgrade browserdoor
 
 A running Browserdoor notices the new version a few seconds later and restarts itself.
 
-**Windows:** Browserdoor checks the Scoop bucket once a day. **Update** quits it, runs `scoop update browserdoor` in a terminal window and starts it again. To update by hand, quit Browserdoor from its tray menu first, then run `scoop update browserdoor`.
+**Windows:** Browserdoor checks the Scoop bucket once a day. **Update** quits it, runs `scoop update browserdoor` in a terminal window and starts it again. To update by hand, quit Browserdoor from its tray menu first, then run `scoop update browserdoor`. If you used the installer, Browserdoor opens the download page instead; run the new installer, your settings stay.
 
 ## Uninstall
 
@@ -229,7 +230,7 @@ defaults delete io.github.schowave.browserdoor
 
 Then pick another default browser in **System Settings → Desktop & Dock → Default web browser**.
 
-**Windows:** `scoop uninstall browserdoor` quits Browserdoor and removes its registration and autostart. Your settings stay in `%APPDATA%\Browserdoor`; delete that folder too if you like. Then pick another default browser in **Settings → Apps → Default apps**.
+**Windows:** `scoop uninstall browserdoor`, or for the installer **Settings → Apps → Installed apps**, quits Browserdoor and removes its registration and autostart. Your settings stay in `%APPDATA%\Browserdoor`; delete that folder too if you like. Then pick another default browser in **Settings → Apps → Default apps**.
 
 ## Development
 
