@@ -2,7 +2,7 @@
 
 What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [ADR 0001](../docs/adr/0001-windows-port-in-rust-tauri.md)). The macOS app has its own [CHANGELOG.md](../CHANGELOG.md).
 
-## Unreleased
+## 0.4.0 – 2026-12-30
 
 - **Always open … in the target I pick**: check it in the picker (Ctrl+D) and your next choice also makes a rule for that host. You find it under Settings → Rules.
 - Hold Alt while you pick to open the link in a private window: in Chrome, Edge, Brave, Vivaldi, Chromium, Helium, Firefox, Zen, LibreWolf, Waterfox and Floorp. For other browsers the picker says that it can't.

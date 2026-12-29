@@ -2,7 +2,7 @@
 
 What changed for people using Browserdoor. Each release on GitHub starts with its section from this file.
 
-## Unreleased
+## v0.12.0 – 2026-12-30
 
 - **Always open … in the target I pick**: check it in the picker (⌘D) and your next choice also makes a rule for that host. You find it under Settings → Rules.
 - Hold ⌥ while you pick to open the link in a private window: in Chrome, Edge, Brave, Vivaldi, Chromium, Helium, Firefox, Zen, LibreWolf, Waterfox and Floorp. For other browsers the picker says that it can't.

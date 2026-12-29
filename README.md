@@ -60,7 +60,7 @@ scoop install schowave/browserdoor
 browserdoor
 ```
 
-**Without Scoop:** releases after 0.3.1 come with an installer on the [releases page](https://github.com/schowave/browserdoor/releases) (`browserdoor-…-windows-x64-setup.exe`, or `arm64` for Windows on Arm). It needs no admin rights. It isn't signed, so Windows SmartScreen may warn: choose *More info → Run anyway*. Use either Scoop or the installer, not both.
+**Without Scoop:** version 0.4.0 and later come with an installer on the [releases page](https://github.com/schowave/browserdoor/releases) (`browserdoor-…-windows-x64-setup.exe`, or `arm64` for Windows on Arm). It needs no admin rights. It isn't signed, so Windows SmartScreen may warn: choose *More info → Run anyway*. Use either Scoop or the installer, not both.
 
 The first start registers Browserdoor as a browser, turns on autostart and offers to open the Windows settings, where you choose Browserdoor as the default web browser (Windows lets only you make that choice). Browserdoor then lives in the notification area; its menu has the settings, and a dot on the icon means it isn't the default browser. The Windows app has its own [changelog](windows/CHANGELOG.md) and version numbers.
 
