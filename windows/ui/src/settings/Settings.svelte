@@ -268,9 +268,8 @@
       {#each [["general", t("General")], ["targets", t("Targets")], ["rules", t("Rules")], ["advanced", t("Advanced")]] as [id, label] (id)}
         <button
           role="tab"
-          class="subtle tab"
+          class={["subtle tab", { active: tab === id }]}
           aria-selected={tab === id}
-          class:active={tab === id}
           onclick={() => (tab = id as Tab)}>{label}</button
         >
       {/each}
@@ -325,7 +324,7 @@
           <div class="row">
             <div class="text">
               <h2>{t("Updates")}</h2>
-              <p class:error={view.update.kind === "failed"}>{updateLine(view)}</p>
+              <p class={{ error: view.update.kind === "failed" }}>{updateLine(view)}</p>
             </div>
             {#if view.update.kind === "available"}
               <button class="accent" onclick={() => settings.update()}>{t("Update…")}</button>
@@ -360,9 +359,13 @@
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
             <div
               role="listitem"
-              class="target"
-              class:hidden={row.hidden}
-              class:drop-before={dropAt === i && dragFrom !== null && dragFrom !== i && dragFrom !== i - 1}
+              class={[
+                "target",
+                {
+                  hidden: row.hidden,
+                  "drop-before": dropAt === i && dragFrom !== null && dragFrom !== i && dragFrom !== i - 1,
+                },
+              ]}
               draggable={recording === null && renaming === null}
               ondragstart={(e) => {
                 dragFrom = i;
@@ -414,9 +417,7 @@
                 >
               {/if}
               <button
-                class="recorder keycap"
-                class:custom={row.hotkey !== null}
-                class:recording={recording === row.id}
+                class={["recorder keycap", { custom: row.hotkey !== null, recording: recording === row.id }]}
                 aria-label={`${t("Key")}: ${row.effectiveKey ?? "—"}`}
                 onclick={(e) => {
                   e.stopPropagation();
@@ -428,8 +429,7 @@
                 {recording === row.id ? t("Press a key") : (row.effectiveKey?.toUpperCase() ?? "—")}
               </button>
               <button
-                class="subtle star"
-                class:on={row.isDefault}
+                class={["subtle star", { on: row.isDefault }]}
                 aria-label={t("Default target")}
                 aria-pressed={row.isDefault}
                 onclick={() => run(settings.toggleDefault(row.id))}>{row.isDefault ? "★" : "☆"}</button
@@ -437,8 +437,10 @@
             </div>
           {/each}
           <div
-            class="drop-end"
-            class:drop-before={dropAt === view.rows.length && dragFrom !== null && dragFrom !== view.rows.length - 1}
+            class={[
+              "drop-end",
+              { "drop-before": dropAt === view.rows.length && dragFrom !== null && dragFrom !== view.rows.length - 1 },
+            ]}
             role="presentation"
             ondragover={(e) => {
               e.preventDefault();
@@ -497,8 +499,7 @@
               <span class="secondary word">{t("to")}</span>
               <input
                 type="text"
-                class="host"
-                class:invalid={!rule.canMatch}
+                class={["host", { invalid: !rule.canMatch }]}
                 aria-label={t("Host for rule {n}", { n: rule.index + 1 })}
                 title={hostHelp(rule)}
                 placeholder={rule.app === null ? t("e.g. vpn.example.com") : t("any host")}
@@ -627,7 +628,7 @@
     {/if}
 
     {#if menu}
-      {@const row = menu.row}
+      {const row = $derived(menu.row)}
       <div class="menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
         <button role="menuitem" class="subtle" onclick={() => startRename(row)}>{t("Rename")}</button>
         <button role="menuitem" class="subtle" onclick={() => run(settings.toggleDefault(row.id))}>

@@ -87,7 +87,7 @@
             aria-selected={i === view.selection}
             aria-label={entry.label}
             aria-keyshortcuts={entry.hotkey ?? undefined}
-            class:selected={i === view.selection}
+            class={{ selected: i === view.selection }}
             onclick={() => send({ type: "click", row: i })}
             onmousemove={(e) => send({ type: "hover", row: i, x: e.screenX, y: e.screenY })}
           >
