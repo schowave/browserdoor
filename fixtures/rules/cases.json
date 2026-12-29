@@ -69,6 +69,35 @@
         { "link": "https://other.example.com/", "opener": ["com.example.vault"], "target": null },
         { "link": "https://other.example.com/", "opener": null, "target": null }
       ]
+    },
+    {
+      "rules": [
+        { "host": "eur01.safelinks.protection.outlook.com", "target": "a" }
+      ],
+      "cases": [
+        { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fa&data=1", "opener": null, "target": "a" },
+        { "link": "https://github.com/a", "opener": null, "target": null }
+      ]
+    },
+    {
+      "rules": [
+        { "host": "eur01.safelinks.protection.outlook.com", "target": "a" },
+        { "host": "github.com", "target": "b" },
+        { "app": "com.example.mail", "target": "c" }
+      ],
+      "cases": [
+        { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fa&data=1", "opener": null, "target": "b" },
+        { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fa&data=1", "opener": ["com.example.mail"], "target": "c" }
+      ]
+    },
+    {
+      "rules": [
+        { "app": "com.example.mail", "target": "c" },
+        { "app": "com.example.mail", "host": "eur01.safelinks.protection.outlook.com", "target": "a" }
+      ],
+      "cases": [
+        { "link": "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fa&data=1", "opener": ["com.example.mail"], "target": "a" }
+      ]
     }
   ]
 }

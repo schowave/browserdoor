@@ -166,6 +166,7 @@
 "Always open %@ in the target I pick" = "%@ immer im gewählten Ziel öffnen";
 "Makes a rule (⌘D); you can change or remove it in the settings under Rules." = "Legt eine Regel an (⌘D); ändern oder entfernen kannst du sie in den Einstellungen unter Regeln.";
 "Couldn't save the rule for %@" = "Die Regel für %@ konnte nicht gespeichert werden";
+"Open in a private window" = "In privatem Fenster öffnen";
 "Hold ⌥ to open in a private window" = "Mit ⌥ in einem privaten Fenster öffnen";
 "Browserdoor can't open a private window in %@." = "In %@ kann Browserdoor kein privates Fenster öffnen.";
 "%@ (opens through Microsoft Safe Links)" = "%@ (öffnet über Microsoft Safe Links)";

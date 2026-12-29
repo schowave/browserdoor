@@ -16,13 +16,19 @@ public extension [Config.Rule] {
         rule(for: link, from: opener)?.app == nil ? DomainRules.host(of: SafeLinks.destination(of: link)) : nil
     }
 
-    /// A Safe Link counts as the link wrapped in it (SPEC 4.3).
+    /// A Safe Link counts as the link wrapped in it; a rule for its own host still fits, but of
+    /// two equally specific ones the rule for the wrapped link's host wins (SPEC 4.3).
     private func rule(for link: URL, from opener: Opener?) -> Config.Rule? {
-        let host = DomainRules.host(of: SafeLinks.destination(of: link))
+        let destination = DomainRules.host(of: SafeLinks.destination(of: link))
+        let own = SafeLinks.isWrapped(link) ? DomainRules.host(of: link) : nil
         let apps = Set((opener?.bundleIds ?? []).map { $0.lowercased() })
         var best: (rank: Int, rule: Config.Rule)?
         for rule in self {
-            guard let rank = rule.rank(host: host, apps: apps), rank > best?.rank ?? 0 else { continue }
+            let ranks = [
+                rule.rank(host: destination, apps: apps).map { $0 * 2 + 1 },
+                own.flatMap { rule.rank(host: $0, apps: apps) }.map { $0 * 2 },
+            ]
+            guard let rank = ranks.compactMap(\.self).max(), rank > best?.rank ?? 0 else { continue }
             best = (rank, rule)
         }
         return best?.rule

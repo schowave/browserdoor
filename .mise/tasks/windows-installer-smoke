@@ -46,4 +46,12 @@ for key in "$entry" 'HKCU\Software\Clients\StartMenuInternet\Browserdoor'; do
   if reg query "$key" >/dev/null 2>&1; then fail "the uninstaller left $key"; fi
 done
 if reg query "$run_key" /v Browserdoor >/dev/null 2>&1; then fail "the uninstaller left the login item"; fi
+
+echo "== uninstall while Browserdoor does not run"
+install
+start=$(date +%s)
+"$dir/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART || fail "the uninstaller failed with $?"
+for _ in $(seq 1 30); do [ -e "$dir" ] || break; sleep 1; done
+[ ! -e "$dir" ] || fail "the second uninstall left files"
+[ $(( $(date +%s) - start )) -le 15 ] || fail "the uninstaller waited for a Browserdoor that does not run"
 echo "installer smoke test passed"

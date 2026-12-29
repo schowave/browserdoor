@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
 };
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use crate::app::Launch;
@@ -94,6 +94,20 @@ pub fn claim(launch: &Launch) -> Option<Server> {
         crate::system::log(&format!("hand-over to the resident instance failed: {e}"));
     }
     None
+}
+
+/// Whether a resident instance runs, without becoming it.
+pub fn resident_runs() -> bool {
+    let (mutex_name, _) = names();
+    // SAFETY: plain Win32 calls with a NUL-terminated name; the handle is closed right away.
+    unsafe {
+        let mutex = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, mutex_name.as_ptr());
+        if mutex.is_null() {
+            return false;
+        }
+        CloseHandle(mutex);
+    }
+    true
 }
 
 /// Sends `launch` to the resident instance. Retries for a few seconds while it starts up.
