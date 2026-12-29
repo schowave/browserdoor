@@ -4,7 +4,8 @@ set -eu
 [ $# -eq 5 ] || { echo "usage: render-winget <version> <sha256 x64> <sha256 arm64> <YYYY-MM-DD> <out dir>" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$5"
+# LF only: Git on Windows checks the templates out with CRLF, and winget then warns about the header.
 for file in "$root"/packaging/winget/*.yaml; do
   sed -e "s/@VERSION@/$1/g" -e "s/@SHA256_X64@/$2/g" -e "s/@SHA256_ARM64@/$3/g" -e "s/@DATE@/$4/g" \
-    "$file" > "$5/$(basename "$file")"
+    "$file" | tr -d '\r' > "$5/$(basename "$file")"
 done

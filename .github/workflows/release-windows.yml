@@ -150,12 +150,13 @@ jobs:
           cat winget/*.yaml
       - name: Validate
         run: |
-          if command -v winget >/dev/null; then
-            winget validate --manifest winget --disable-interactivity
-          else
-            echo "::warning::winget is not on this runner; the manifests are not validated"
-          fi
+          # 40: valid, with warnings.
+          winget validate --manifest winget --disable-interactivity || {
+            code=$?; [ "$code" -eq 40 ] || exit "$code"
+            echo "::warning::winget validate has warnings, see the log"
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
         with:
           name: winget-manifests
           path: winget
