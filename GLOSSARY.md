@@ -30,7 +30,7 @@ Domain terms used in Browserdoor's code, docs and reviews. Module names in `code
 | **Picker session** | `PickerSession`: one appearance of the picker, its links, entries and selection; turns input into effects (close, open, copy). The picker view shows it as is. |
 | **Link opening** | `LinkOpener`: links + target → launch, including Zen's running/cold handling, behind the `LaunchPort` seam. |
 | **Installation** | `Installation`: where Browserdoor lives, the stable link and the login item. |
-| **Stable link** | The path that keeps pointing at the installed version across updates, so the login item and default-browser registration never go stale: on macOS `~/Applications/Browserdoor.app` (a symlink to Homebrew's `opt` path), on Windows Scoop's `apps\browserdoor\current\browserdoor.exe`. |
+| **Stable link** | The path that keeps pointing at the installed version across updates, so the login item and default-browser registration never go stale: on macOS `~/Applications/Browserdoor.app` (a symlink to Homebrew's `opt` path), on Windows Scoop's `apps\browserdoor\current\browserdoor.exe`, or `%LOCALAPPDATA%\Programs\Browserdoor\browserdoor.exe` with the installer. |
 | **Login item** | What starts Browserdoor at login: on macOS the LaunchAgent that runs `open -a <stable link>`, on Windows a `Run` value in the user's registry. |
 | **Resident instance** | The one Browserdoor process that stays running (menu bar or tray) and shows the picker. Later launches with links hand them to it and exit. |
 | **Update policy** | `UpdatePolicy`: when to check for a new release and what to announce, behind `ReleaseSource` and `UpdatePreferences`. |
@@ -43,5 +43,5 @@ Domain terms used in Browserdoor's code, docs and reviews. Module names in `code
 | **Startup** | `Startup`: everything a launch does before any UI, ending in what to show next (onboarding, reclaiming the default browser, nothing). |
 | **Legacy** | What earlier versions left behind (SMAppService login item, the Doorman name, the old bundle ID), moved over by `Startup`, one step per version. |
 | **Release build / dev build** | `BundleIdentity`: the Homebrew build runs as `io.github.schowave.browserdoor` and owns the user's data; dev builds run as `….dev` and stay apart. |
-| **Scoop build** | The Windows release build, installed and updated with Scoop from the `schowave` bucket; released under `windows-v*` tags. |
+| **Scoop install / installer install** | Two ways to install the same Windows release build (`windows-v*` tags): with Scoop from the `schowave` bucket, which the app's update button drives, or with the Inno Setup installer, which winget uses too and whose updates the user downloads. |
 | **Homebrew build / download build** | Two release builds with the same bundle ID. The Homebrew build updates through `brew upgrade`; the download build (DMG, `SPARKLE`) is signed with Developer ID, notarized and updates itself with Sparkle from the **appcast** attached to the latest release. |

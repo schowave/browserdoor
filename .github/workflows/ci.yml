@@ -74,6 +74,10 @@ jobs:
         run: .mise/tasks/windows-check
       - name: Smoke test the release build
         run: .mise/tasks/windows-smoke windows/target/release/browserdoor.exe
+      - name: Build the installer and smoke test it
+        run: |
+          .mise/tasks/windows-installer windows/target/release/browserdoor.exe 0.0.1 x64 build
+          .mise/tasks/windows-installer-smoke build/browserdoor-0.0.1-windows-x64-setup.exe
       - name: Upload the build
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -81,6 +85,7 @@ jobs:
           name: browserdoor-windows-x64
           path: |
             windows/target/release/browserdoor.exe
+            build/*-setup.exe
             ${{ runner.temp }}/browserdoor-smoke/
           if-no-files-found: ignore
 

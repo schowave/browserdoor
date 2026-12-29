@@ -35,7 +35,7 @@ fn from_wide(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
-/// Release builds (Scoop) are "Browserdoor"; debug builds run as "Browserdoor Dev" and share
+/// Release builds (Scoop, installer) are "Browserdoor"; debug builds run as "Browserdoor Dev" and share
 /// neither the registration, the resident instance nor the settings with the installed app.
 pub fn is_release_build() -> bool {
     !cfg!(debug_assertions)
@@ -50,7 +50,7 @@ pub fn version() -> &'static str {
 }
 
 /// The path that survives updates (the **stable link**): Scoop's `current` folder instead of
-/// the versioned one this process may run from.
+/// the versioned one this process may run from; the installer's folder never changes.
 pub fn stable_exe() -> String {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     stable_path(&exe)

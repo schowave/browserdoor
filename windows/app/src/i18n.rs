@@ -31,6 +31,7 @@ pub fn t(key: &str) -> String {
         "Open Settings" => "Einstellungen öffnen",
         "Not Now" => "Jetzt nicht",
         "Update" => "Aktualisieren",
+        "Open Download Page" => "Download-Seite öffnen",
         "Later" => "Später",
         "OK" => "OK",
         "Browserdoor is up to date." => "Browserdoor ist aktuell.",
@@ -38,6 +39,9 @@ pub fn t(key: &str) -> String {
         "Updates" => "Updates",
         "Browserdoor {v} is available. Scoop installs it in a terminal window; Browserdoor restarts afterwards." => {
             "Browserdoor {v} ist verfügbar. Scoop installiert es in einem Terminalfenster; danach startet Browserdoor neu."
+        }
+        "Browserdoor {v} is available. The download page has the new installer: run it, and your settings stay." => {
+            "Browserdoor {v} ist verfügbar. Auf der Download-Seite liegt der neue Installer: Führe ihn aus, deine Einstellungen bleiben."
         }
         "A link picker for Zen spaces, browser profiles and browsers." => {
             "Ein Link-Picker für Zen-Spaces, Browserprofile und Browser."

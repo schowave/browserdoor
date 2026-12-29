@@ -8,6 +8,8 @@ What changes for users of the Windows app, released as `windows-vX.Y.Z` (see [AD
 - Hold Alt while you pick to open the link in a private window: in Chrome, Edge, Brave, Vivaldi, Chromium, Helium, Firefox, Zen, LibreWolf, Waterfox and Floorp. For other browsers the picker says that it can't.
 - Links from Outlook and Teams show where they really go instead of Microsoft's Safe Links address, and rules match that host too. They still open through Microsoft's check.
 - Comet and Helium are listed with their profiles. If you used one of them before, set its name, key and rules again.
+- There is now an installer for PCs without Scoop, on the release page: no admin rights needed, updates by running the new one.
+- Installing Browserdoor again after uninstalling it turns on autostart and asks about the default browser again, as on the first install.
 - Browserdoor now also notices when Zen sends links from other apps to a fixed space instead of the one you pick, not only to its Little Zen window. The button under Settings → Targets is now called **Use the Space I Pick…**.
 
 ## 0.3.1 – 2026-12-22

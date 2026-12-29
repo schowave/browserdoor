@@ -47,9 +47,16 @@ pub fn main() {
         return;
     }
     if flag("--unregister") {
-        // Scoop's uninstaller: end the resident instance, then remove what Browserdoor registered.
+        // The uninstallers (Scoop, installer): end the resident instance, then remove what
+        // Browserdoor registered. A later install is a first launch again, with autostart and the
+        // question about the default browser.
         let _ = ipc::forward(&Launch { quit: true, ..Default::default() });
         registry::unregister();
+        let mut prefs = prefs::Prefs::load();
+        if prefs.onboarded {
+            prefs.onboarded = false;
+            prefs.save();
+        }
         return;
     }
 

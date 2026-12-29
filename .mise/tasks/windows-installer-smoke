@@ -1,0 +1,49 @@
+#!/bin/sh
+#MISE description="Smoke test the Windows installer (Git Bash): silent install, update while running, uninstall"
+# Usage: windows-installer-smoke <setup.exe>. Installs Browserdoor for the current user and removes
+# it again; meant for CI runners and test machines.
+set -eu
+export MSYS2_ARG_CONV_EXCL='*'
+setup=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+dir="$(cygpath -u "${LOCALAPPDATA:?}")/Programs/Browserdoor"
+shortcut="$(cygpath -u "${APPDATA:?}")/Microsoft/Windows/Start Menu/Programs/Browserdoor.lnk"
+entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.schowave.browserdoor_is1'
+run_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+fail() { echo "::error::$1"; exit 1; }
+count() { tasklist /FI "IMAGENAME eq browserdoor.exe" /NH | grep -ci "browserdoor.exe" || true; }
+until_count() { for _ in $(seq 1 30); do [ "$(count)" -eq "$1" ] && return 0; sleep 1; done; return 1; }
+# As winget runs it.
+install() { "$setup" /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART || fail "the installer failed with $?"; }
+
+[ ! -e "$dir" ] || fail "$dir exists already"
+echo "== silent install"
+install
+[ -f "$dir/browserdoor.exe" ] || fail "browserdoor.exe is not installed"
+[ -f "$shortcut" ] || fail "no Start menu shortcut"
+reg query "$entry" /v DisplayVersion || fail "no uninstall entry"
+[ "$(count)" -eq 0 ] || fail "a silent first install must not start Browserdoor"
+
+echo "== update while Browserdoor runs"
+"$dir/browserdoor.exe" --background &
+until_count 1 || fail "the installed Browserdoor does not start"
+sleep 5
+reg query "$run_key" /v Browserdoor | grep -qi 'Programs\\Browserdoor\\browserdoor.exe' || fail "the login item does not start the installed app"
+before=$(powershell -NoProfile -Command "(Get-Process browserdoor).Id")
+install
+until_count 1 || fail "Browserdoor does not run again after the update"
+after=$(powershell -NoProfile -Command "(Get-Process browserdoor).Id")
+[ "$before" != "$after" ] || fail "the update did not restart Browserdoor"
+reg query "$run_key" /v Browserdoor || fail "the update removed the login item"
+sleep 5
+
+echo "== silent uninstall while Browserdoor runs"
+"$dir/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART || fail "the uninstaller failed with $?"
+for _ in $(seq 1 30); do [ -e "$dir" ] || break; sleep 1; done
+[ ! -e "$dir" ] || { ls -la "$dir"; fail "the uninstaller left files"; }
+[ "$(count)" -eq 0 ] || fail "Browserdoor still runs after the uninstall"
+[ ! -e "$shortcut" ] || fail "the uninstaller left the Start menu shortcut"
+for key in "$entry" 'HKCU\Software\Clients\StartMenuInternet\Browserdoor'; do
+  if reg query "$key" >/dev/null 2>&1; then fail "the uninstaller left $key"; fi
+done
+if reg query "$run_key" /v Browserdoor >/dev/null 2>&1; then fail "the uninstaller left the login item"; fi
+echo "installer smoke test passed"

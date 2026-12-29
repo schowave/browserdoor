@@ -73,7 +73,7 @@ pub fn register(exe: &str) {
     }
 }
 
-/// Removes everything `register` and the login item wrote (Scoop's uninstaller calls this).
+/// Removes everything `register` and the login item wrote (the uninstallers of Scoop and the installer call this).
 pub fn unregister() {
     let (app, url_prog, html_prog) = names();
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);

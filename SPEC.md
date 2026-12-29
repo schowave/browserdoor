@@ -12,7 +12,7 @@ Browserdoor is a link picker for macOS and Windows in the style of Browserosauru
 - Private windows, by holding a key in the picker (see 4.4)
 - Settings window, backed by a JSON configuration file
 - Installation via a Homebrew formula from a dedicated tap, or as a notarized DMG that updates itself (see 10.2)
-- Windows: the same app for Windows 11, installed with Scoop (see 2.1). The sections marked *Windows* say where it differs; everything else applies to both.
+- Windows: the same app for Windows 11, installed with Scoop or an installer (see 2.1). The sections marked *Windows* say where it differs; everything else applies to both.
 
 **Not included**
 - Rule engine (à la Finicky): nothing beyond rules for an exact host and the app a link came from (no patterns, subdomains, paths or scripts)
@@ -22,7 +22,7 @@ Browserdoor is a link picker for macOS and Windows in the style of Browserosauru
 - More than one Zen profile at a time
 - Firefox containers as separate targets
 - Safari profiles (Safari has no command line for them)
-- Linux (a later step, see ADR 0001); Windows 10 and installers other than Scoop
+- Linux (a later step, see ADR 0001); Windows 10
 
 ## 2. Platform
 
@@ -37,6 +37,7 @@ Browserdoor is a link picker for macOS and Windows in the style of Browserosauru
 - Rust and Tauri 2 (WebView2), **Windows 11**, x64 and arm64 ([ADR 0001](docs/adr/0001-windows-port-in-rust-tauri.md)). `windows/core` is the domain without any Windows API; `windows/app` is the Windows shell; `windows/ui` holds the two pages (Svelte 5).
 - One **resident instance** per user runs in the background with a tray icon (see 6.4); autostart is a `Run` value in the registry (see 8.6).
 - English and German according to the Windows display language (`windows/app/src/i18n.rs`, `windows/ui/src/lib/i18n.ts`, key = English text).
+- Two ways to install it, both for the current user and without admin rights: Scoop, and an installer that also serves winget (see 10.5). They are the same `browserdoor.exe`.
 - Its only network access is the update check (see 7.3).
 
 ## 3. Targets
@@ -309,11 +310,11 @@ Both builds check once a day while "Check for updates automatically" is on (one 
   - A check that ends without an answer (cancelled) clears "checking". An error shows only for a check the user asked for.
 - Dev builds don't start Sparkle; "Check for Updates…" says they don't update themselves.
 
-### 7.3 Scoop build (Windows)
+### 7.3 Windows
 
 - Once a day while "Check for updates automatically" is on (`state.json`), first 20 s after start, and when asked. Dev builds (`0.0.0`) never update.
-- The newest version is the `version` of the Scoop manifest, `https://raw.githubusercontent.com/schowave/scoop-bucket/main/browserdoor.json`: exactly what `scoop update` would install, without GitHub's API rate limit.
-- A newer version shows a dialog; "Later" suppresses the automatic notice for it. "Update" opens a PowerShell window that waits for Browserdoor to quit, runs `scoop update browserdoor` and starts Browserdoor again (`--background`); Browserdoor quits right after opening it. Without a Scoop installation the release page opens instead.
+- The newest version is the `version` of the Scoop manifest, `https://raw.githubusercontent.com/schowave/scoop-bucket/main/browserdoor.json`: exactly what `scoop update` would install, without GitHub's API rate limit. The installer of the same release is out before the manifest changes.
+- A newer version shows a dialog; "Later" suppresses the automatic notice for it. "Update" opens a PowerShell window that waits for Browserdoor to quit, runs `scoop update browserdoor` and starts Browserdoor again (`--background`); Browserdoor quits right after opening it. Without a Scoop installation (see 8.6) the button is "Open Download Page" and opens the release page with the installers; winget offers a version only once its manifest is merged there.
 
 ## 8. Launch and installation
 
@@ -355,10 +356,10 @@ Up to 0.4.x the bundle ID was `io.github.schowave.doorman`, since 0.5.0 it is `i
 
 ### 8.6 Windows
 
-- **Arguments**: `--background` (autostart: no window), `--quit` (ends the resident instance), `--list-targets` (prints the targets as `mise run targets` does on macOS, see 12; launches nothing), `--unregister` (ends the resident instance and removes the registration; Scoop's uninstaller calls it).
+- **Arguments**: `--background` (autostart: no window), `--quit` (ends the resident instance), `--list-targets` (prints the targets as `mise run targets` does on macOS, see 12; launches nothing), `--unregister` (ends the resident instance, removes the registration and the login item, and makes the next launch a first launch again; the uninstallers of Scoop and the installer call it).
 - **Resident instance**: the named mutex `Local\Browserdoor-resident` decides who it is. Every later launch connects to the pipe `\\.\pipe\Browserdoor-<user>` (local clients only), allows the resident instance into the foreground (`AllowSetForegroundWindow` with the pipe server's PID), sends its links and the `.exe` of their opener (its parent process, see 4.2) as JSON and exits; it retries for 5 s while the resident instance starts. Links open the picker, or their target if the rules send them to one (see 4.1); a launch without links opens the settings.
 - **Registration**, on every launch, under HKCU and without admin rights: the ProgIDs `BrowserdoorURL` and `BrowserdoorHTML`, `Software\Clients\StartMenuInternet\Browserdoor` with `Capabilities` (http, https; `.htm`, `.html`, `.xhtml`) and the `RegisteredApplications` entry. Windows is notified (`SHChangeNotify`) only if something changed.
-- **Stable path**: the registration and the login item point at Scoop's `apps\browserdoor\current\browserdoor.exe`, which survives `scoop update`, not at the versioned folder.
+- **Stable path**: the registration and the login item point at Scoop's `apps\browserdoor\current\browserdoor.exe`, which survives `scoop update`, not at the versioned folder. The installer's folder, `%LOCALAPPDATA%\Programs\Browserdoor`, is the same for every version.
 - **First launch**: autostart on (`Run` value `Browserdoor` = `"<stable path>" --background`), then a dialog offers to open the Windows settings to choose Browserdoor as the default browser.
 - **Dev builds** (debug) run as "Browserdoor Dev" with their own mutex, pipe and settings folder, and register nothing.
 
@@ -422,9 +423,16 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 
 ### 10.5 Windows
 
-- mise also pins Rust, Node and uv. Tasks: `windows-core` (format, lint and test `windows/core`; part of `check`, runs on any OS), `windows-check` (everything, on Windows: core, UI check and build, app lint and tests, release build), `windows-smoke <exe>` (see 11.5), `windows-icons` (renders `windows/app/icons` from `Resources/Icon`), `render-scoop`, `release-windows`.
+- mise also pins Rust, Node and uv. Tasks: `windows-core` (format, lint and test `windows/core`; part of `check`, runs on any OS), `windows-check` (everything, on Windows: core, UI check and build, app lint and tests, release build), `windows-smoke <exe>` and `windows-installer-smoke <setup.exe>` (see 11.5), `windows-icons` (renders `windows/app/icons` from `Resources/Icon`), `windows-installer`, `render-scoop`, `render-winget`, `release-windows`.
 - The build is a single `browserdoor.exe` (the pages are embedded); the release zips it with `LICENSE` per architecture. The version comes from `BROWSERDOOR_VERSION` at build time.
 - **Scoop**: the manifest template `packaging/scoop/browserdoor.json` (`@VERSION@`, `@SHA256_X64@`, `@SHA256_ARM64@`) becomes `browserdoor.json` in `schowave/scoop-bucket`. It adds a Start menu shortcut and the `browserdoor` command; its uninstaller runs `--unregister` on uninstall and `--quit` before an update.
+
+- **Installer** (`packaging/windows/browserdoor.iss`, Inno Setup 6, which GitHub's Windows runners have; `windows-installer <exe> <version> <arch> <out dir>` builds it): one per architecture, not signed, English and German.
+  - Installs `browserdoor.exe` and `LICENSE` to `%LOCALAPPDATA%\Programs\Browserdoor`, with a Start menu shortcut and an entry under Installed apps (`io.github.schowave.browserdoor_is1`; the `AppId` never changes).
+  - Run over an earlier version, it ends the running Browserdoor with `--quit` and waits up to 15 s for its file, then replaces it without uninstalling, so the registration and the login item stay. If Browserdoor still runs, it stops and says so.
+  - Interactive, its last page offers to start Browserdoor. Silent (`/VERYSILENT`, as winget runs it), a first install starts nothing, and an update starts Browserdoor again (`--background`) if it was running.
+  - The uninstaller runs `--unregister` first; the configuration stays.
+- **winget**: the manifests in `packaging/winget` (package `schowave.Browserdoor`, type `inno`, scope `user`) are filled in by `render-winget`. The pull request to `microsoft/winget-pkgs` is made by hand.
 
 ## 11. CI and release
 
@@ -470,10 +478,10 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 
 ### 11.5 Windows
 
-- `ci.yml`, job `windows` (Windows, x64): `windows-check`, then `windows-smoke` on the release build: `--list-targets` must find Microsoft Edge; a resident instance starts; a second launch with a link hands it over and exits within 10 s, leaving one process; the registration and the login item exist; `--quit` ends it; `--unregister` removes the registration. A screenshot and the log are kept as an artifact.
+- `ci.yml`, job `windows` (Windows, x64): `windows-check`, then `windows-smoke` on the release build: `--list-targets` must find Microsoft Edge; a resident instance starts; a second launch with a link hands it over and exits within 10 s, leaving one process; the registration and the login item exist; `--quit` ends it; `--unregister` removes the registration. Then `windows-installer-smoke` on an installer built from it: a silent install, an update while Browserdoor runs (it runs again afterwards, and the login item stays), and a silent uninstall that leaves nothing behind but the settings. A screenshot and the log are kept as an artifact.
 - `ci.yml`, job `parity`: `check-parity` fails if the domain changed on one side only (`Sources/BrowserdoorCore` or `windows/core/src`) without a `Parity: …` line in a commit message saying why.
 - `zen-contract.yml`: weekly and when a Zen parser or the contract changes; on macOS, Windows x64 and Windows ARM against the newest Zen, and on macOS and Windows x64 against Zen Twilight, whose changes reach the release weeks later (see 12). A weekly run that fails opens an issue labelled `zen-contract`, or comments on the open one.
-- `release-windows.yml`, on a `windows-v*` tag (`mise run release-windows windows-vX.Y.Z` checks `windows/CHANGELOG.md`, tags and waits): builds and smoke-tests x64 and arm64 on Windows runners, creates the release `windows-vX.Y.Z` with both zips and their SHA-256 and the version's section of `windows/CHANGELOG.md`, **never as latest** (the macOS update checks follow `releases/latest`), then pushes the rendered manifest to `schowave/scoop-bucket` (secret `TAP_GITHUB_TOKEN`, which needs contents:write there too). Safe to rerun.
+- `release-windows.yml`, on a `windows-v*` tag (`mise run release-windows windows-vX.Y.Z` checks `windows/CHANGELOG.md`, tags and waits): builds and smoke-tests x64 and arm64 on Windows runners, installers included, creates the release `windows-vX.Y.Z` with both zips, both installers and their SHA-256 and the version's section of `windows/CHANGELOG.md`, **never as latest** (the macOS update checks follow `releases/latest`), then pushes the rendered manifest to `schowave/scoop-bucket` (secret `TAP_GITHUB_TOKEN`, which needs contents:write there too). It also renders the winget manifests from the released installers, validates them (`winget validate`) and keeps them as the artifact `winget-manifests`. Safe to rerun.
 
 ## 12. Tests
 
