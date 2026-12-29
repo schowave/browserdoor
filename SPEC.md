@@ -191,7 +191,7 @@ A **rule** sends links to one target, without the picker (`rules`, see 5): the l
 
 Outlook and Teams wrap links in `https://<region>.safelinks.protection.outlook.com/?url=<link>&…`, which hides where they go. `SafeLinks` reads the link inside, without any network access:
 - A link is wrapped if it is `http` or `https`, its host is `safelinks.protection.outlook.com` or a subdomain of it, and its first `url` parameter, percent-decoded once, is an `http` or `https` URL with a host. Anything else counts as it is.
-- The picker's header shows the link inside; its tooltip says that it opens through Microsoft Safe Links. Rules match the link inside, and "Always open …" names its host.
+- The picker's header shows the link inside; its tooltip says that it opens through Microsoft Safe Links. Rules match the link inside, and "Always open …" names its host. A rule for the wrapping host itself still fits; of two equally specific rules the one for the link inside wins.
 - Browserdoor opens and copies the **original** link, so Microsoft's check still runs.
 
 ### 4.4 Private windows
@@ -207,6 +207,7 @@ Outlook and Teams wrap links in `https://<region>.safelinks.protection.outlook.c
 - A private window in Zen belongs to no space, so `--space` is left out.
 - Every other browser (Safari, Opera, Arc, Comet, added apps) has no such argument, or none that was verified. The picker then opens nothing, stays open and says "Browserdoor can't open a private window in <name>"; it never falls back to a normal window.
 - Rules never open a private window.
+- For VoiceOver, whose own keys include ⌥, activating a row always opens a normal window; "Open in a private window" is an action of its own on the row.
 
 ## 5. Configuration
 
@@ -481,7 +482,7 @@ App: `AppDelegate` (main menu, onboarding dialog), `StatusMenu` (menu bar icon a
 - `ci.yml`, job `windows` (Windows, x64): `windows-check`, then `windows-smoke` on the release build: `--list-targets` must find Microsoft Edge; a resident instance starts; a second launch with a link hands it over and exits within 10 s, leaving one process; the registration and the login item exist; `--quit` ends it; `--unregister` removes the registration. Then `windows-installer-smoke` on an installer built from it: a silent install, an update while Browserdoor runs (it runs again afterwards, and the login item stays), and a silent uninstall that leaves nothing behind but the settings. A screenshot and the log are kept as an artifact.
 - `ci.yml`, job `parity`: `check-parity` fails if the domain changed on one side only (`Sources/BrowserdoorCore` or `windows/core/src`) without a `Parity: …` line in a commit message saying why.
 - `zen-contract.yml`: weekly and when a Zen parser or the contract changes; on macOS, Windows x64 and Windows ARM against the newest Zen, and on macOS and Windows x64 against Zen Twilight, whose changes reach the release weeks later (see 12). A weekly run that fails opens an issue labelled `zen-contract`, or comments on the open one.
-- `release-windows.yml`, on a `windows-v*` tag (`mise run release-windows windows-vX.Y.Z` checks `windows/CHANGELOG.md`, tags and waits): builds and smoke-tests x64 and arm64 on Windows runners, installers included, creates the release `windows-vX.Y.Z` with both zips, both installers and their SHA-256 and the version's section of `windows/CHANGELOG.md`, **never as latest** (the macOS update checks follow `releases/latest`), then pushes the rendered manifest to `schowave/scoop-bucket` (secret `TAP_GITHUB_TOKEN`, which needs contents:write there too). It also renders the winget manifests from the released installers, validates them (`winget validate`) and keeps them as the artifact `winget-manifests`. Safe to rerun.
+- `release-windows.yml`, on a `windows-v*` tag (`mise run release-windows windows-vX.Y.Z` checks `windows/CHANGELOG.md`, tags and waits): builds and smoke-tests x64 and arm64 on Windows runners, installers included, creates the release `windows-vX.Y.Z` with both zips, both installers and their SHA-256 and the version's section of `windows/CHANGELOG.md`, **never as latest** (the macOS update checks follow `releases/latest`), then pushes the rendered manifest to `schowave/scoop-bucket` (secret `TAP_GITHUB_TOKEN`, which needs contents:write there too). It also renders the winget manifests from the released installers, validates them (`winget validate`) and keeps them as the artifact `winget-manifests`. Safe to rerun: files the release already has are kept, because the manifests name their hashes.
 
 ## 12. Tests
 

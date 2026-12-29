@@ -212,7 +212,11 @@ final class PickerController: NSObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.keyHandler = { [weak self] event in
-            self?.handle(.key(
+            // A ⌘ shortcut held down acts once: ⌘D would switch back and forth.
+            if event.isARepeat, event.modifierFlags.contains(.command) {
+                return true
+            }
+            return self?.handle(.key(
                 keyCode: event.keyCode,
                 characters: event.charactersIgnoringModifiers,
                 modifiers: Self.modifiers(event.modifierFlags)
@@ -376,7 +380,8 @@ struct PickerView: View {
                     badge: session.badges[entry.id],
                     selected: index == session.selection,
                     isDefault: index == session.defaultRow,
-                    onPick: { onInput(.click(row: index, privately: NSEvent.modifierFlags.contains(.option))) }
+                    onPick: { onInput(.click(row: index, privately: NSEvent.modifierFlags.contains(.option))) },
+                    onAccessibilityPick: { onInput(.click(row: index, privately: $0)) }
                 )
                 .onContinuousHover { phase in
                     if case .active = phase {
@@ -457,6 +462,8 @@ struct RowView: View {
     var selected: Bool
     var isDefault: Bool
     var onPick: () -> Void
+    /// Picked by VoiceOver, privately or not: its own keys include ⌥, so the modifiers say nothing.
+    var onAccessibilityPick: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -484,7 +491,12 @@ struct RowView: View {
         .accessibilityLabel(entry.label)
         .accessibilityHint(accessibilityHint)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction(.default, onPick)
+        .accessibilityAction { onAccessibilityPick(false) }
+        .accessibilityActions {
+            if entry.target.opensPrivately {
+                Button(L("Open in a private window")) { onAccessibilityPick(true) }
+            }
+        }
     }
 
     private var accessibilityHint: String {

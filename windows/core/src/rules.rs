@@ -88,13 +88,17 @@ pub fn host_for_new_rule(rules: &[Rule], link: &str, opener: Option<&Opener>) ->
     domain_rules::host_of(&safe_links::destination(link))
 }
 
-/// A Safe Link counts as the link wrapped in it (SPEC 4.3).
+/// A Safe Link counts as the link wrapped in it; a rule for its own host still fits, but of two
+/// equally specific ones the rule for the wrapped link's host wins (SPEC 4.3).
 fn rule_for<'a>(rules: &'a [Rule], link: &str, opener: Option<&Opener>) -> Option<&'a Rule> {
-    let host = domain_rules::host_of(&safe_links::destination(link));
+    let destination = domain_rules::host_of(&safe_links::destination(link));
+    let own = if safe_links::is_wrapped(link) { domain_rules::host_of(link) } else { None };
     let apps: Vec<String> = opener.map(|o| o.app_ids.iter().map(|a| a.to_lowercase()).collect()).unwrap_or_default();
     let mut best: Option<(u8, &Rule)> = None;
     for rule in rules {
-        if let Some(rank) = rank(rule, host.as_deref(), &apps)
+        let wrapped = rank(rule, destination.as_deref(), &apps).map(|r| r * 2 + 1);
+        let direct = own.as_deref().and_then(|host| rank(rule, Some(host), &apps)).map(|r| r * 2);
+        if let Some(rank) = wrapped.max(direct)
             && best.is_none_or(|(b, _)| rank > b)
         {
             best = Some((rank, rule));
