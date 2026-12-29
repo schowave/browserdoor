@@ -151,6 +151,7 @@ A floating, borderless `NSPanel` at the mouse position, kept within the visible 
 **Controls**
 - ⌥ held with a target's key, Return or a click opens a private window (see 4.4).
 - ⌘D checks or unchecks "Always open …".
+- Held down, only ↑/↓ and Tab repeat, so letting go of ⌥ before the key never picks a second time.
 - A target's key opens it. Without configuration the keys are `1`–`9`, then `0`, in list order; the configuration can set one per target.
 - ↑/↓ and Tab/⇧Tab move the selection, Home/End jump to the first/last row, Return opens the selection. The default target is preselected, else the first row.
 - Hovering selects a row only once the mouse has moved 2 pt from where it was when the picker opened, so a pointer that happens to rest on a row doesn't replace the default.
@@ -205,7 +206,7 @@ Outlook and Teams wrap links in `https://<region>.safelinks.protection.outlook.c
 | Firefox, Zen, LibreWolf, Waterfox, Floorp | `--private-window <url>`, one call per URL, with the profile argument of 3.1 or 3.3 |
 
 - A private window in Zen belongs to no space, so `--space` is left out.
-- Every other browser (Safari, Opera, Arc, Comet, added apps) has no such argument, or none that was verified. The picker then opens nothing, stays open and says "Browserdoor can't open a private window in <name>"; it never falls back to a normal window.
+- Every other browser (Safari, Opera, Arc, Comet, added apps) has no such argument, or none that was verified. The picker then opens nothing, stays open and says "Browserdoor can't open a private window in <name>"; it never falls back to a normal window. The message goes when the selection moves.
 - Rules never open a private window.
 - For VoiceOver, whose own keys include ⌥, activating a row always opens a normal window; "Open in a private window" is an action of its own on the row.
 

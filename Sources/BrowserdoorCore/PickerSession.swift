@@ -35,7 +35,13 @@ public enum PickerEffect: Equatable, Sendable {
 public struct PickerSession: Equatable, Sendable {
     public private(set) var links: [URL]
     public let entries: [PickerEntry]
-    public private(set) var selection: Int
+    public private(set) var selection: Int {
+        didSet {
+            // The notice was about the choice before.
+            if selection != oldValue { withoutPrivateWindow = nil }
+        }
+    }
+
     /// The links were copied during this session (the copy button shows a checkmark).
     public private(set) var copied = false
     /// The host "Always open … here" makes a rule for: the one all links go to. Nil hides it: links
@@ -108,6 +114,12 @@ public struct PickerSession: Equatable, Sendable {
             always = false
         }
         links += more.filter { !links.contains($0) }
+    }
+
+    /// Whether a key held down keeps acting: only the ones that move the selection. A repeat must
+    /// never pick: ⌥ let go before the key would open a link meant to be private in a normal window.
+    public static func repeats(keyCode: UInt16) -> Bool {
+        [PickerKeys.upArrow, PickerKeys.downArrow, PickerKeys.tab].contains(keyCode)
     }
 
     /// Effects to perform, or nil if the input isn't the picker's (let the system handle it).
