@@ -156,6 +156,14 @@ struct PickerSessionTests {
         #expect(s.withoutPrivateWindow == nil)
         #expect(s.handle(key(19, "2", .option)) == [])
         #expect(s.withoutPrivateWindow == "app:com.apple.Safari")
+        // The notice goes with the selection.
+        _ = s.handle(.key(keyCode: PickerKeys.downArrow, characters: nil, modifiers: []))
+        #expect(s.withoutPrivateWindow == nil)
+    }
+
+    @Test func onlyKeysThatMoveTheSelectionRepeat() {
+        #expect([125, 126, 48].allSatisfy(PickerSession.repeats))
+        #expect(![36, 76, 53, 18, 2].contains(where: PickerSession.repeats))
     }
 
     // MARK: Always open here (SPEC 4.1)

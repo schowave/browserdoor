@@ -220,6 +220,10 @@ impl PickerSession {
 
     fn select(&mut self, row: usize) {
         if row < self.entries.len() {
+            if row != self.selection {
+                // The notice was about the choice before.
+                self.without_private_window = None;
+            }
             self.selection = row;
         }
     }
@@ -227,7 +231,7 @@ impl PickerSession {
     fn move_selection(&mut self, delta: isize) {
         let n = self.entries.len() as isize;
         if n > 0 {
-            self.selection = ((self.selection as isize + delta).rem_euclid(n)) as usize;
+            self.select(((self.selection as isize + delta).rem_euclid(n)) as usize);
         }
     }
 
@@ -428,6 +432,15 @@ mod tests {
         }
         assert_eq!(s.handle(alt("2")), Some(vec![]));
         assert_eq!(s.without_private_window.as_deref(), Some("opera"));
+        // The notice goes with the selection.
+        s.handle(PickerInput::Key(KeyPress {
+            key: "ArrowDown".into(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+            meta: false,
+        }));
+        assert_eq!(s.without_private_window, None);
     }
 
     #[test]

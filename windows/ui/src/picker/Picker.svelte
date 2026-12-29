@@ -36,7 +36,9 @@
     // Alt alone would open the window menu and Alt with a character beep; Alt+F4 still closes.
     if (e.key === "Alt" || (e.altKey && !e.ctrlKey && e.key.length === 1)) e.preventDefault();
     if (e.key === "Alt") return;
-    if (e.repeat && e.key.length === 1) return;
+    // Held down, only the keys that move the selection keep acting. A repeat must never pick: Alt let
+    // go before the key would open a link meant to be private in a normal window.
+    if (e.repeat && e.key !== "Tab" && !e.key.startsWith("Arrow")) return;
     send({ type: "key", key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey });
   }
 
@@ -99,7 +101,7 @@
             aria-label={entry.label}
             aria-keyshortcuts={entry.hotkey ?? undefined}
             class={{ selected: i === view.selection }}
-            onclick={(e) => send({ type: "click", row: i, alt: e.altKey })}
+            onclick={(e) => send({ type: "click", row: i, alt: e.altKey && !e.ctrlKey })}
             onmousemove={(e) => send({ type: "hover", row: i, x: e.screenX, y: e.screenY })}
           >
             <TargetIcon icon={entry.icon} />

@@ -212,8 +212,7 @@ final class PickerController: NSObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.delegate = self
         panel.keyHandler = { [weak self] event in
-            // A ⌘ shortcut held down acts once: ⌘D would switch back and forth.
-            if event.isARepeat, event.modifierFlags.contains(.command) {
+            if event.isARepeat, !PickerSession.repeats(keyCode: event.keyCode) {
                 return true
             }
             return self?.handle(.key(

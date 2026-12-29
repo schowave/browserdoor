@@ -8,7 +8,7 @@ name: Release (Windows)
 #   check read. The release is never marked "latest": the macOS app's update checks follow
 #   releases/latest, and that stays the newest macOS release (ADR 0001).
 # Needs the secret TAP_GITHUB_TOKEN with contents:write on schowave/scoop-bucket too.
-# Safe to re-run: an existing release keeps its zips and installers, an unchanged manifest is not committed again.
+# Safe to re-run, for tags that have the installer (after windows-v0.3.1): an existing release keeps its zips and installers, an unchanged manifest is not committed again.
 
 on:
   push:
@@ -115,13 +115,13 @@ jobs:
           fi
           # Files the release has stay as they are: Scoop's and winget's manifests name their hashes,
           # and a rebuild has another one. The hash goes first, so a file never lacks its own.
-          existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          existing=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
           for file in dist/*.zip dist/*.exe; do
             if grep -qxF "$(basename "$file")" <<< "$existing"; then
               echo "$(basename "$file") is already in the release"; continue
             fi
             gh release upload "$TAG" "$file.sha256" --clobber
-            gh release upload "$TAG" "$file"
+            gh release upload "$TAG" "$file" --clobber
           done
 
   winget:
