@@ -150,7 +150,8 @@ jobs:
           cat winget/*.yaml
       - name: Validate
         run: |
-          # 40: valid, with warnings.
+          # 40: valid, with warnings. A winget older than the manifest version warns about the header.
+          winget --version
           winget validate --manifest winget --disable-interactivity || {
             code=$?; [ "$code" -eq 40 ] || exit "$code"
             echo "::warning::winget validate has warnings, see the log"

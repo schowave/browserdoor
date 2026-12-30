@@ -80,9 +80,10 @@ jobs:
           .mise/tasks/windows-installer-smoke build/browserdoor-0.0.1-windows-x64-setup.exe
       - name: Validate the winget manifests (with placeholder hashes)
         run: |
-          sha=$(printf '%064d' 1)
-          .mise/tasks/render-winget 0.0.1 "$sha" "$sha" 2026-01-01 build/winget
-          winget validate --manifest build/winget --disable-interactivity
+          .mise/tasks/render-winget 0.0.1 "$(printf '%064d' 1)" "$(printf '%064d' 2)" 2026-01-01 build/winget
+          # 40: valid, with warnings. A winget older than the manifest version warns about the header.
+          winget --version
+          winget validate --manifest build/winget --disable-interactivity || [ $? -eq 40 ]
       - name: Upload the build
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
