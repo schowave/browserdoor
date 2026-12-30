@@ -61,7 +61,7 @@
           <pre><code id="brew">brew install schowave/tap/browserdoor</code></pre>
           <button type="button" class="copy" data-copy="brew" hidden>Copy</button>
         </div>
-        <p class="or">On Windows, with <a href="#windows">Scoop</a>:</p>
+        <p class="or">On Windows, <a href="https://github.com/schowave/browserdoor/releases?q=%22Browserdoor+for+Windows%22&amp;expanded=true">download the installer</a> or use <a href="#windows">Scoop</a>:</p>
         <div class="install">
           <pre><code id="scoop">scoop bucket add schowave https://github.com/schowave/scoop-bucket; scoop install schowave/browserdoor</code></pre>
           <button type="button" class="copy" data-copy="scoop" hidden>Copy</button>
@@ -123,7 +123,14 @@
         <li>Confirm Browserdoor as your default browser when macOS asks.</li>
       </ol>
       <p>Updates arrive through <code>brew upgrade</code>, and Browserdoor restarts itself afterwards.</p>
-      <h3 id="windows">On Windows, with <a href="https://scoop.sh">Scoop</a></h3>
+      <h3 id="windows">On Windows, as a download</h3>
+      <ol>
+        <li>Open the <a href="https://github.com/schowave/browserdoor/releases?q=%22Browserdoor+for+Windows%22&amp;expanded=true">Windows releases</a> and download the installer from the newest one: <code>…-windows-x64-setup.exe</code>, or <code>…-windows-arm64-setup.exe</code> for Windows on Arm.</li>
+        <li>Run it. It needs no admin rights. It isn't signed, so Windows may warn: choose <em>More info</em>, then <em>Run anyway</em>.</li>
+        <li>Start Browserdoor and choose it as your default web browser in the Windows settings it opens.</li>
+      </ol>
+      <p>Once a day it checks for a new version and offers the download page. Run the new installer over the old version; your settings stay.</p>
+      <h3>On Windows, with <a href="https://scoop.sh">Scoop</a></h3>
       <ol>
         <li>Add the bucket: <code>scoop bucket add schowave https://github.com/schowave/scoop-bucket</code></li>
         <li>Install: <code>scoop install schowave/browserdoor</code>, then start it: <code>browserdoor</code></li>
